@@ -111,6 +111,16 @@ function ligneNotes(groupes, colonnes, { avecTitre = false } = {}) {
   </td></tr>`;
 }
 
+/** Les heures de la semaine sur un sujet. Zéro est écrit, et en ambre : c'est la valeur
+ *  qui dit quelque chose. Un envoi d'avant cette colonne n'a pas le champ — on n'écrit
+ *  alors rien plutôt qu'un faux zéro. */
+function heuresSemaine(n) {
+  if (n === undefined || n === null) return `<td style="${TD}"></td>`;
+  return `<td style="${TD};text-align:right;font-variant-numeric:tabular-nums;${
+    n > 0 ? `color:${ENCRE};font-weight:500` : 'color:#b45309;font-weight:600'
+  }">${n} h</td>`;
+}
+
 function vide(texte) {
   return `<p style="font-size:12.5px;color:${ENCRE3};margin:4px 0 0">${e(texte)}</p>`;
 }
@@ -145,7 +155,7 @@ function corpsDocument(p, { mot = '', piedPage = '' } = {}) {
   // Les numéros viennent de l'application (voir numeroterSections), ils ne sont pas
   // recalculés ici : deux numérotations écrites séparément divergent d'un cran le jour où
   // une section devient facultative. Le repli ne sert qu'aux anciens envois rejoués.
-  const num = p.sections ?? { points: 1, incidents: 2, projets: 3, retards: 4, autres: 0, sujets: 5, referents: 6, absences: 7, charge: 8, fdr: 9 };
+  const num = p.sections ?? { points: 1, incidents: 2, projets: 3, retards: 4, autres: 0, semaine: 5, sujets: 6, referents: 7, absences: 8, charge: 9, fdr: 10 };
   return `${enTete(p)}
   <div style="padding:20px 28px 28px">
     ${
@@ -166,6 +176,7 @@ function corpsDocument(p, { mot = '', piedPage = '' } = {}) {
     ${section(num.retards, 'Tâches en retard')}
     ${retards(p)}
     ${num.autres ? section(num.autres, 'Tâches et demandes commentées') + blocNotes(p.notesRecueil) : ''}
+    ${num.semaine ? section(num.semaine, 'Où est passée la semaine', `${(p.semaine && p.semaine.total) || 0} h saisies`) + ouEstPasseeLaSemaine(p) : ''}
     ${section(num.sujets, 'Sujets prévus sur les deux semaines', 'sous réserve')}
     ${sujets(p)}
     ${sousTitre('Qui travaille sur quoi, demi-journée par demi-journée')}
@@ -332,15 +343,32 @@ function points(p) {
             <span style="display:inline-block;width:16px;height:16px;border:1.5px solid ${ENCRE3};border-radius:3px"></span>
           </td>
           <td style="padding:7px 0;font-size:12.5px;color:${ENCRE}">
-            ${e(pt.texte)} <span style="color:${ENCRE3};font-size:11px">— ${e(pt.source)}</span>
+            ${e(pt.texte)} ${
+              pt.manuel
+                ? `${
+                    pt.source
+                      ? `<span style="font-size:10.5px;font-weight:600;background:#ede9fe;color:#5b21b6;border-radius:4px;padding:1px 6px">${e(
+                          pt.source
+                        )}</span>`
+                      : ''
+                  }${
+                    pt.reporteDe
+                      ? ` <span style="font-size:10.5px;font-weight:600;background:#fef3c7;color:#92400e;border-radius:4px;padding:1px 6px">reporté du ${e(
+                          pt.reporteDe
+                        )}</span>`
+                      : ''
+                  }`
+                : `<span style="color:${ENCRE3};font-size:11px">— ${e(pt.source)}</span>`
+            }
           </td>
         </tr>
       </table>`
     )
     .join('')}
     <div style="font-size:11px;color:${ENCRE3};margin-top:8px">
-      Liste déduite des données : incident en attente depuis plus de 5 jours, projet sans heure saisie depuis 14 jours,
-      sujet daté sans créneau, semaine en sous-effectif, surcharge, échéances dépassées.
+      Points déduits des données : incident en attente depuis plus de 5 jours, projet sans heure saisie depuis 14 jours,
+      sujet daté sans créneau, semaine en sous-effectif, surcharge, échéances dépassées. Les autres ont été inscrits à la
+      main par les personnes nommées à côté.
     </div>
   </div>`;
 }
@@ -351,6 +379,7 @@ function incidents(p) {
         <tr>
           <th style="${TH};width:38%">Incident ouvert</th><th style="${TH};width:74px">Priorité</th>
           <th style="${TH};width:130px">Qui</th><th style="${TH};width:70px">Ouvert le</th><th style="${TH}">État</th>
+          <th style="${TH};width:86px;text-align:right">Cette semaine</th>
         </tr>
         ${p.incidents
           .map(
@@ -360,8 +389,9 @@ function incidents(p) {
               <td style="${TD}">${e(i.qui)}</td>
               <td style="${TD}">${e(i.ouvertLe)}</td>
               <td style="${TD}${i.enAttente ? ';color:#b45309' : ''}">${e(i.etat)}</td>
+              ${heuresSemaine(i.heuresSemaine)}
             </tr>
-            ${ligneNotes(i.notes, 5)}`
+            ${ligneNotes(i.notes, 6)}`
           )
           .join('')}
       </table>`
@@ -382,7 +412,8 @@ function projets(p) {
   return `<table style="width:100%;border-collapse:collapse">
     <tr>
       <th style="${TH};width:28%">Projet</th><th style="${TH};width:120px">Avancement</th>
-      <th style="${TH};width:92px">Heures</th><th style="${TH};width:76px">Échéance</th>
+      <th style="${TH};width:92px">Heures</th><th style="${TH};width:86px;text-align:right">Cette semaine</th>
+      <th style="${TH};width:76px">Échéance</th>
       <th style="${TH}">Fait cette semaine / prochaine étape</th>
     </tr>
     ${p.projets
@@ -397,6 +428,7 @@ function projets(p) {
             <div style="font-size:11px;color:${ENCRE3};margin-top:3px">${e(pr.avance)} % · ${e(pr.avanceTerminees)} % terminé</div>
           </td>
           <td style="${TD}${pr.depassement ? ';color:#b91c1c;font-weight:600' : ''}">${e(pr.heures)}</td>
+          ${heuresSemaine(pr.heuresSemaine)}
           <td style="${TD}">${e(pr.echeance)}</td>
           <td style="${TD}">
             ${e(pr.fait)}
@@ -404,11 +436,11 @@ function projets(p) {
             ${pr.alerte ? `<div style="color:#b45309;font-size:11px;margin-top:2px">⚠ ${e(pr.alerte)}</div>` : ''}
           </td>
         </tr>
-        ${ligneNotes(pr.notes, 5, { avecTitre: true })}`
+        ${ligneNotes(pr.notes, 6, { avecTitre: true })}`
       )
       .join('')}
     <tr>
-      <td colspan="5" style="font-size:10.5px;color:${ENCRE3};padding-top:6px">
+      <td colspan="6" style="font-size:10.5px;color:${ENCRE3};padding-top:6px">
         Avancement : le premier chiffre est celui déclaré par l'équipe — la moyenne des avancements saisis sur les
         tâches, pondérée par leurs heures estimées. Le second est la part du budget d'heures réellement terminée.
         L'écart entre les deux se discute ; aucun des deux ne se déduit de l'autre.
@@ -471,6 +503,7 @@ function retards(p) {
     <tr>
       <th style="${TH};width:44%">Tâche</th><th style="${TH};width:72px">Nature</th>
       <th style="${TH};width:140px">Qui</th><th style="${TH};width:86px">Échéance</th><th style="${TH}">Retard</th>
+      <th style="${TH};width:86px;text-align:right">Cette semaine</th>
     </tr>
     ${p.retards
       .map(
@@ -482,8 +515,9 @@ function retards(p) {
           <td style="${TD}">${e(t.qui)}</td>
           <td style="${TD}">${e(t.echeance)}</td>
           <td style="${TD};color:#b91c1c;font-weight:600">${e(t.retard)}</td>
+          ${heuresSemaine(t.heuresSemaine)}
         </tr>
-        ${ligneNotes(t.notes, 5)}`
+        ${ligneNotes(t.notes, 6)}`
       )
       .join('')}
   </table>`;
@@ -604,6 +638,60 @@ function referents(p) {
       : ''
   }
   ${r.rotation ? `<div style="margin-top:8px;font-size:11.5px;color:${ENCRE3}">Rotation du mois : ${e(r.rotation)}.</div>` : ''}`;
+}
+
+/**
+ * Où la semaine est réellement passée, face à ce dont le rapport parle.
+ *
+ * Un envoi d'avant cette section n'en contient pas : on ne rend rien plutôt qu'un tableau
+ * vide qui laisserait croire que personne n'a travaillé.
+ */
+function ouEstPasseeLaSemaine(p) {
+  const s = p.semaine;
+  if (!s || !Array.isArray(s.lignes) || s.lignes.length === 0) {
+    return vide("Aucune heure saisie cette semaine — il n'y a rien à mettre en face du rapport.");
+  }
+  return `<table style="width:100%;border-collapse:collapse">
+    <tr>
+      <th style="${TH};width:46%">Sujet</th><th style="${TH};width:180px">Heures</th>
+      <th style="${TH};width:90px">Nature</th><th style="${TH};text-align:right">Au rapport ?</th>
+    </tr>
+    ${s.lignes
+      .map(
+        (l) => `<tr>
+          <td style="${TD_FORT}">${l.couleurNature ? carre(l.couleurNature) + ' ' : ''}${e(l.titre)}</td>
+          <td style="${TD}">
+            <span style="display:inline-block;width:${l.barre}px;height:6px;border-radius:3px;background:#ddd6fe;margin-right:7px;vertical-align:middle"></span>
+            <span style="font-variant-numeric:tabular-nums;color:${ENCRE}">${l.heures} h</span>
+          </td>
+          <td style="${TD};color:${ENCRE3}">${e(l.nature)}</td>
+          <td style="${TD};text-align:right;font-weight:600;color:${l.auRapport ? '#047857' : '#b91c1c'}">${
+            l.auRapport ? 'oui' : 'jamais cité'
+          }</td>
+        </tr>`
+      )
+      .join('')}
+    ${
+      s.reste && s.reste.nombre > 0
+        ? `<tr><td colspan="4" style="${TD};color:${ENCRE3}">… ${s.reste.nombre} autre(s) sujet(s), ${s.reste.heures} h au total</td></tr>`
+        : ''
+    }
+  </table>
+  <div style="margin-top:8px;font-size:12.5px;color:${ENCRE2}">
+    <strong style="color:${ENCRE}">${s.horsRapport} h</strong> sur ${s.total} h —
+    <strong style="color:${ENCRE}">${s.part} %</strong> de la semaine — sont allées à des sujets dont ce rapport ne parle pas.
+  </div>
+  ${
+    Array.isArray(s.citesSansHeures) && s.citesSansHeures.length > 0
+      ? `<div style="margin-top:6px;font-size:12.5px;color:#b45309">⚠ ${s.citesSansHeures.length} sujet(s) du rapport n'ont reçu aucune heure cette semaine : ${s.citesSansHeures
+          .map((t) => e(t))
+          .join(' · ')}.</div>`
+      : ''
+  }
+  <div style="margin-top:8px;font-size:11px;color:${ENCRE3}">
+    Ce n'est pas un reproche : une semaine d'infrastructure est faite d'imprévus. C'est le chiffre qui dit s'ils sont
+    l'exception ou la règle, et il ne se voit nulle part ailleurs.
+  </div>`;
 }
 
 function absences(p) {
@@ -765,6 +853,20 @@ export function renderText(p) {
     }
   }
   l.push('');
+  if (p.semaine && Array.isArray(p.semaine.lignes) && p.semaine.lignes.length > 0) {
+    l.push('OÙ EST PASSÉE LA SEMAINE');
+    for (const s of p.semaine.lignes) {
+      l.push(`  - ${s.titre} : ${s.heures} h${s.auRapport ? '' : '  (jamais cité dans ce rapport)'}`);
+    }
+    if (p.semaine.reste && p.semaine.reste.nombre > 0) {
+      l.push(`  … ${p.semaine.reste.nombre} autre(s) sujet(s), ${p.semaine.reste.heures} h`);
+    }
+    l.push(`  ${p.semaine.horsRapport} h sur ${p.semaine.total} h (${p.semaine.part} %) sur des sujets dont ce rapport ne parle pas.`);
+    if (p.semaine.citesSansHeures && p.semaine.citesSansHeures.length > 0) {
+      l.push(`  Sans aucune heure cette semaine : ${p.semaine.citesSansHeures.join(' · ')}`);
+    }
+    l.push('');
+  }
   l.push('SUJETS PRÉVUS SUR LES DEUX SEMAINES (sous réserve)');
   for (const s of p.semaines) {
     l.push(`  ${s.label} — planning rempli à ${s.remplissage} %`);

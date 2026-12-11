@@ -11,7 +11,7 @@
  */
 
 import { enTeteEquipe } from './equipeCourante';
-import type { Absence, Copil, JournalEntry, MoisArchive, Period, PlanningSlot, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, Copil, JournalEntry, MoisArchive, Period, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import type { AgregatMeteo } from './meteoVote';
 import type { Recurrence } from './recurrences';
 import type { WeatherLevel } from './weeklyReport';
@@ -27,6 +27,7 @@ export interface SharedCollections {
   copils: Copil[];
   journalEntries: JournalEntry[];
   referents: ReferentJour[];
+  pointsReunion: PointManuel[];
   /** Produit par le serveur, jamais écrit par le navigateur — voir types.ts. */
   chargeArchive: MoisArchive[];
 }
@@ -143,6 +144,13 @@ export const syncRemoveAbsence = (id: string) => request<{ ok: boolean }>(`/abse
 // Référent du jour : la DATE est la clé, pas un identifiant — un jour n'a qu'un référent.
 export const syncSetReferent = (date: string, memberId: string) =>
   request<ReferentJour>(`/referents/${encodeURIComponent(date)}`, { method: 'PUT', body: JSON.stringify({ memberId }) });
+export const syncAddPointReunion = (point: PointManuel) =>
+  request<PointManuel>('/points-reunion', { method: 'POST', body: JSON.stringify(point) });
+export const syncUpdatePointReunion = (id: string, patch: Partial<PointManuel>) =>
+  request<PointManuel>(`/points-reunion/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+export const syncRemovePointReunion = (id: string) =>
+  request<{ ok: boolean }>(`/points-reunion/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 export const syncClearReferent = (date: string) =>
   request<{ ok: boolean }>(`/referents/${encodeURIComponent(date)}`, { method: 'DELETE' });
 

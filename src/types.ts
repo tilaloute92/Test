@@ -147,6 +147,31 @@ export interface ReferentJour {
 }
 
 /**
+ * Un point écrit à la main dans l'ordre du jour de la réunion.
+ *
+ * L'ordre du jour est déduit des données — c'est ce qui l'empêche d'oublier le projet
+ * que personne n'a touché depuis trois semaines. Mais une réunion a aussi des sujets
+ * qu'aucune donnée ne porte : une commande à passer, une astreinte à répartir, une
+ * question à poser au prestataire. Ils s'écrivaient jusqu'ici sur un papier, et se
+ * perdaient avec lui.
+ *
+ * RATTACHÉ À UNE SEMAINE, celle de la réunion. Un point sert une séance ; la semaine
+ * suivante repart des données, sauf pour ceux qu'on a explicitement reportés — et un
+ * point reporté trois fois se voit, ce qui est en soi une information.
+ */
+export interface PointManuel {
+  id: string;
+  /** Lundi de la semaine de réunion, AAAA-MM-JJ. */
+  semaine: string;
+  texte: string;
+  /** Qui l'a inscrit : un point à l'ordre du jour a toujours un demandeur. */
+  auteur: string;
+  creeLe: string;
+  /** Semaine d'origine quand le point a été reporté, pour pouvoir l'écrire. */
+  reporteDe?: string;
+}
+
+/**
  * Un mois de charge arrêté, tel que le serveur l'a relevé avant de purger les tâches de
  * ce mois-là (voir server/src/chargeArchive.js).
  *

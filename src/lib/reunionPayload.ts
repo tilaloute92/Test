@@ -65,6 +65,21 @@ export interface PayloadChiffre {
 export interface PayloadPoint {
   texte: string;
   source: string;
+  /** Écrit à la main : `source` est alors un nom de personne, pas une origine de calcul. */
+  manuel?: boolean;
+  /** Semaine d'origine, pour les points reportés (jolie date). */
+  reporteDe?: string;
+}
+
+/** Une ligne de « Où est passée la semaine ». */
+export interface PayloadSujetSemaine {
+  titre: string;
+  nature: string;
+  couleurNature?: string;
+  heures: number;
+  /** Largeur de la barre, en pixels : calculée ici, le gabarit ne fait pas de maths. */
+  barre: number;
+  auRapport: boolean;
 }
 
 export interface PayloadNote {
@@ -109,6 +124,8 @@ export interface PayloadIncident {
   ouvertLe: string;
   etat: string;
   enAttente: boolean;
+  /** Heures saisies sur ce sujet pendant la semaine rapportée. */
+  heuresSemaine: number;
 }
 
 export interface PayloadProjet {
@@ -125,6 +142,7 @@ export interface PayloadProjet {
   suite: string;
   alerte?: string;
   couleurEtat: string;
+  heuresSemaine: number;
 }
 
 export interface PayloadRetard {
@@ -138,6 +156,7 @@ export interface PayloadRetard {
   qui: string;
   echeance: string;
   retard: string;
+  heuresSemaine: number;
 }
 
 export interface PayloadSujet {
@@ -222,6 +241,15 @@ export interface ReunionPayload {
   semaines: PayloadSemaine[];
   grille: PayloadGrille;
   absences: PayloadAbsence[];
+  /** Où la semaine est réellement passée. */
+  semaine: {
+    lignes: PayloadSujetSemaine[];
+    reste: { nombre: number; heures: number };
+    total: number;
+    horsRapport: number;
+    part: number;
+    citesSansHeures: string[];
+  };
   /** Le tour de garde de la semaine suivante, et la rotation du mois en une phrase. */
   referents: { jours: PayloadReferent[]; rotation: string };
   charge: PayloadCharge[];
@@ -354,7 +382,14 @@ export function buildReunionPayload(opts: {
       { valeur: s1 ? `${Math.round(s1.remplissage * 100)} %` : '—', libelle: 'du planning S+1 déjà rempli' },
     ],
 
-    points: report.points.filter((p) => !pointsRetires.includes(p.id)).map((p) => ({ texte: p.texte, source: p.source })),
+    points: report.points
+      .filter((p) => !pointsRetires.includes(p.id))
+      .map((p) => ({
+        texte: p.texte,
+        source: p.source,
+        ...(p.manuel ? { manuel: true } : {}),
+        ...(p.reporteDe ? { reporteDe: jolieDate(p.reporteDe) } : {}),
+      })),
 
     incidents: h.openCriticalIncidents.map((t) => ({
       /** Sert au repère « ✎ N » : le serveur le cherche dans `marques.taches`. */
@@ -368,6 +403,7 @@ export function buildReunionPayload(opts: {
       ouvertLe: jolieDate(t.createdAt.slice(0, 10)),
       etat: t.status === 'en_attente' ? 'En attente d’un tiers' : t.status === 'en_cours' ? 'En cours' : 'À faire',
       enAttente: t.status === 'en_attente',
+      heuresSemaine: report.activite.parTache.get(t.id) ?? 0,
     })),
 
     resolus: h.incidentsResolved.map((t) => t.title),
@@ -393,6 +429,7 @@ export function buildReunionPayload(opts: {
       suite: p.prochaineEtape ?? '',
       alerte: p.etat === 'vert' ? undefined : p.etatRaison,
       couleurEtat: COULEUR_ETAT[p.etat],
+      heuresSemaine: report.activite.parProjet.get(p.nom) ?? 0,
     })),
 
     retards: h.overdueTasks.map((t) => ({
@@ -407,6 +444,7 @@ export function buildReunionPayload(opts: {
       retard: t.dueDate
         ? `+${Math.max(0, Math.round((Date.parse(`${isoReference}T00:00:00`) - Date.parse(`${t.dueDate}T00:00:00`)) / 86_400_000))} j`
         : '—',
+      heuresSemaine: report.activite.parTache.get(t.id) ?? 0,
     })),
 
     semaines: report.semaines.map((s) => ({
@@ -432,6 +470,28 @@ export function buildReunionPayload(opts: {
       })),
       legende: ordreLegende.filter((c) => presents.has(c)).map((c) => ({ couleur: couleurCode(c), libelle: libelleCode(c) })),
     },
+
+    semaine: (() => {
+      const a = report.activite;
+      const max = Math.max(...a.lignes.map((l) => l.heures), 1);
+      const visibles = a.lignes.slice(0, 8);
+      const reste = a.lignes.slice(8);
+      return {
+        lignes: visibles.map((l) => ({
+          titre: l.titre,
+          nature: l.type ?? '—',
+          couleurNature: l.type ? COULEUR_NATURE[l.type] : undefined,
+          heures: l.heures,
+          barre: Math.round((l.heures / max) * 120),
+          auRapport: l.auRapport,
+        })),
+        reste: { nombre: reste.length, heures: Math.round(reste.reduce((n, l) => n + l.heures, 0) * 10) / 10 },
+        total: a.total,
+        horsRapport: a.horsRapport,
+        part: a.total > 0 ? Math.round((a.horsRapport / a.total) * 100) : 0,
+        citesSansHeures: a.citesSansHeures.map((c) => c.titre),
+      };
+    })(),
 
     referents: {
       jours: report.referents.jours.map((j) => ({

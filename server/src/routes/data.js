@@ -119,6 +119,18 @@ dataRouter.delete('/absences/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Points d'ordre du jour écrits à la main ---
+dataRouter.post('/points-reunion', (req, res) => res.json(store.addPointReunion(req.equipe, req.body)));
+dataRouter.patch('/points-reunion/:id', (req, res) => {
+  const item = store.updatePointReunion(req.equipe, req.params.id, req.body);
+  if (!item) return res.status(404).json({ error: 'Point introuvable.' });
+  res.json(item);
+});
+dataRouter.delete('/points-reunion/:id', (req, res) => {
+  store.removePointReunion(req.equipe, req.params.id);
+  res.json({ ok: true });
+});
+
 // --- Référent du jour ---
 // La date est la clé, d'où le PUT sur la date plutôt qu'un POST qui créerait un second
 // enregistrement pour le même jour.

@@ -136,6 +136,9 @@ function construireEcrans(report: MeetingReport, members: TeamMember[], meteo: R
     ecrans.push({ titre: 'Notes', contenu: <EcranNotes report={report} /> });
   }
   ecrans.push({ titre: 'Deux semaines', contenu: <EcranSujets report={report} /> });
+  if (report.activite.total > 0) {
+    ecrans.push({ titre: 'Où est passée la semaine', contenu: <EcranSemaine report={report} /> });
+  }
   ecrans.push({ titre: 'Référent du jour', contenu: <EcranReferents report={report} /> });
   ecrans.push({ titre: 'Absences', contenu: <EcranAbsences report={report} /> });
 
@@ -170,7 +173,16 @@ function EcranPoints({ report }: { report: MeetingReport }) {
               <span style={{ width: 28, height: 28, flexShrink: 0, borderRadius: 14, background: '#ede9fe', color: '#6d28d9', fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {i + 1}
               </span>
-              <span style={{ fontSize: 17, lineHeight: 1.35 }}>{p.texte}</span>
+              <span style={{ fontSize: 17, lineHeight: 1.35 }}>
+                {p.texte}
+                {/* Projeté devant l'équipe, le nom compte autant que le point : il dit à
+                    qui la question revient. */}
+                {p.manuel && p.source && (
+                  <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 600, background: '#ede9fe', color: '#5b21b6', borderRadius: 5, padding: '2px 8px' }}>
+                    {p.source}
+                  </span>
+                )}
+              </span>
             </div>
           ))}
           {report.points.length > 6 && (
@@ -380,6 +392,36 @@ function EcranSujets({ report }: { report: MeetingReport }) {
  * Le tour de garde, projeté. C'est l'écran sur lequel on s'arrête pour décider : les
  * jours sans personne sont en rouge et en gros, parce que c'est ce qu'on vient combler.
  */
+/**
+ * Où la semaine est réellement passée, projeté. Les sujets jamais cités dans le rapport
+ * sont en rouge : c'est la ligne sur laquelle la salle s'arrête.
+ */
+function EcranSemaine({ report }: { report: MeetingReport }) {
+  const { lignes, total, horsRapport } = report.activite;
+  const max = Math.max(...lignes.map((l) => l.heures), 1);
+  return (
+    <div>
+      <Titre>Où est passée la semaine — {total} h</Titre>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+        {lignes.slice(0, 7).map((l) => (
+          <div key={l.cle} style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <span style={{ width: 300, fontSize: 17, color: l.auRapport ? ENCRE : '#b91c1c', fontWeight: l.auRapport ? 400 : 600 }}>
+              {l.titre}
+            </span>
+            <span aria-hidden style={{ width: `${Math.round((l.heures / max) * 420)}px`, height: 14, borderRadius: 7, background: '#ddd6fe' }} />
+            <span style={{ fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>{l.heures} h</span>
+            {!l.auRapport && <span style={{ fontSize: 14, color: '#b91c1c' }}>jamais cité</span>}
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 16, color: ENCRE2, marginTop: 16 }}>
+        {horsRapport} h sur {total} h — {Math.round((horsRapport / total) * 100)} % de la semaine — sur des sujets dont ce
+        rapport ne parle pas.
+      </div>
+    </div>
+  );
+}
+
 function EcranReferents({ report }: { report: MeetingReport }) {
   const { jours, rotation } = report.referents;
   return (

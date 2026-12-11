@@ -95,7 +95,7 @@ export function ReunionDocument({ report, members, teamLabel, auteur, pointsReti
         <ListePoints points={points} />
 
         <Section n={num.incidents} titre="Incidents" />
-        <TableIncidents taches={h.openCriticalIncidents} members={members} notes={notes.parIncident} />
+        <TableIncidents taches={h.openCriticalIncidents} members={members} notes={notes.parIncident} heures={report.activite.parTache} />
         {resolus.length > 0 && (
           <div style={{ marginTop: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, color: '#166534' }}>
             <strong style={{ fontWeight: 600 }}>Résolus cette semaine ({resolus.length})</strong>
@@ -104,10 +104,10 @@ export function ReunionDocument({ report, members, teamLabel, auteur, pointsReti
         )}
 
         <Section n={num.projets} titre="Projets" />
-        <TableProjets projets={report.projets} notes={notes.parProjet} />
+        <TableProjets projets={report.projets} notes={notes.parProjet} heures={report.activite.parProjet} />
 
         <Section n={num.retards} titre="Tâches en retard" />
-        <TableRetard taches={h.overdueTasks} members={members} referenceIso={h.referenceRetard} notes={notes.parRetard} />
+        <TableRetard taches={h.overdueTasks} members={members} referenceIso={h.referenceRetard} notes={notes.parRetard} heures={report.activite.parTache} />
 
         {notes.recueil.length > 0 && (
           <>
@@ -115,6 +115,9 @@ export function ReunionDocument({ report, members, teamLabel, auteur, pointsReti
             <BlocNotes groupes={notes.recueil} />
           </>
         )}
+
+        <Section n={num.semaine} titre="Où est passée la semaine" apres={`${report.activite.total} h saisies`} />
+        <OuEstPasseeLaSemaine report={report} />
 
         <Section n={num.sujets} titre="Sujets prévus sur les deux semaines" apres="sous réserve" />
         <ListeSujets report={report} />
@@ -365,6 +368,21 @@ function Vide({ texte }: { texte: string }) {
 
 // --------------------------------------------------------- Points à aborder
 
+/**
+ * Les heures réellement saisies sur un sujet pendant la semaine rapportée.
+ *
+ * ZÉRO EST LA VALEUR QUI COMPTE : un incident ouvert ou un projet en difficulté qui n'a
+ * reçu aucune heure est la phrase la plus courte qui soit sur son état réel. Elle est
+ * donc écrite en ambre, et non effacée comme une case vide.
+ */
+function HeuresSemaine({ heures }: { heures: number }) {
+  return (
+    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: heures > 0 ? ENCRE : '#b45309', fontWeight: heures > 0 ? 500 : 600 }}>
+      {heures > 0 ? `${heures} h` : '0 h'}
+    </td>
+  );
+}
+
 function ListePoints({ points }: { points: MeetingReport['points'] }) {
   if (points.length === 0) {
     return <Vide texte="Rien que les données signalent cette semaine. L'ordre du jour est à vous." />;
@@ -376,7 +394,24 @@ function ListePoints({ points }: { points: MeetingReport['points'] }) {
           <span style={{ width: 16, height: 16, flexShrink: 0, border: `1.5px solid ${ENCRE3}`, borderRadius: 3, marginTop: 1 }} />
           <span style={{ fontSize: 12.5, color: ENCRE }}>
             {p.texte}
-            <span style={{ color: ENCRE3, fontSize: 11 }}> — {p.source}</span>
+            {/* Un point écrit à la main porte le nom de qui l'a inscrit, pas une origine
+                de calcul : c'est à cette personne que la question revient en séance. */}
+            {p.manuel ? (
+              <>
+                {p.source && (
+                  <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, background: '#ede9fe', color: '#5b21b6', borderRadius: 4, padding: '1px 6px' }}>
+                    {p.source}
+                  </span>
+                )}
+                {p.reporteDe && (
+                  <span style={{ marginLeft: 4, fontSize: 10.5, fontWeight: 600, background: '#fef3c7', color: '#92400e', borderRadius: 4, padding: '1px 6px' }}>
+                    reporté du {jolieDate(p.reporteDe)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span style={{ color: ENCRE3, fontSize: 11 }}> — {p.source}</span>
+            )}
           </span>
         </div>
       ))}
@@ -396,7 +431,18 @@ function noms(t: ProjectTask, members: TeamMember[]): string {
   return n.length > 0 ? n.join(', ') : 'non assigné';
 }
 
-function TableIncidents({ taches, members, notes }: { taches: ProjectTask[]; members: TeamMember[]; notes: Map<string, GroupeNotes[]> }) {
+function TableIncidents({
+  taches,
+  members,
+  notes,
+  heures,
+}: {
+  taches: ProjectTask[];
+  members: TeamMember[];
+  notes: Map<string, GroupeNotes[]>;
+  /** Heures saisies dans la semaine, par tâche. */
+  heures: Map<string, number>;
+}) {
   if (taches.length === 0) return <Vide texte="Aucun incident critique ou haut encore ouvert." />;
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -407,6 +453,7 @@ function TableIncidents({ taches, members, notes }: { taches: ProjectTask[]; mem
           <th style={{ ...th, width: 130 }}>Qui</th>
           <th style={{ ...th, width: 70 }}>Ouvert le</th>
           <th style={th}>État</th>
+          <th style={{ ...th, width: 86, textAlign: 'right' }}>Cette semaine</th>
         </tr>
       </thead>
       <tbody>
@@ -422,8 +469,9 @@ function TableIncidents({ taches, members, notes }: { taches: ProjectTask[]; mem
               <td style={{ ...td, color: t.status === 'en_attente' ? '#b45309' : ENCRE2 }}>
                 {t.status === 'en_attente' ? 'En attente d’un tiers' : t.status === 'en_cours' ? 'En cours' : 'À faire'}
               </td>
+              <HeuresSemaine heures={heures.get(t.id) ?? 0} />
             </tr>
-            <LigneNotes groupes={notes.get(t.id)} colonnes={5} />
+            <LigneNotes groupes={notes.get(t.id)} colonnes={6} />
           </Fragment>
         ))}
       </tbody>
@@ -441,7 +489,16 @@ function jolieDate(iso?: string): string {
 
 const COULEUR_ETAT: Record<ProjetRollup['etat'], string> = { vert: '#16a34a', orange: '#d97706', rouge: '#dc2626' };
 
-function TableProjets({ projets, notes }: { projets: ProjetRollup[]; notes: Map<string, GroupeNotes[]> }) {
+function TableProjets({
+  projets,
+  notes,
+  heures,
+}: {
+  projets: ProjetRollup[];
+  notes: Map<string, GroupeNotes[]>;
+  /** Heures saisies dans la semaine, par projet. */
+  heures: Map<string, number>;
+}) {
   if (projets.length === 0) return <Vide texte="Aucune tâche rattachée à un projet." />;
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -450,6 +507,7 @@ function TableProjets({ projets, notes }: { projets: ProjetRollup[]; notes: Map<
           <th style={{ ...th, width: '28%' }}>Projet</th>
           <th style={{ ...th, width: 120 }}>Avancement</th>
           <th style={{ ...th, width: 92 }}>Heures</th>
+          <th style={{ ...th, width: 86, textAlign: 'right' }}>Cette semaine</th>
           <th style={{ ...th, width: 76 }}>Échéance</th>
           <th style={th}>Fait cette semaine / prochaine étape</th>
         </tr>
@@ -482,6 +540,7 @@ function TableProjets({ projets, notes }: { projets: ProjetRollup[]; notes: Map<
               <strong style={{ color: p.budget > 0 && p.heuresPassees > p.budget ? '#b91c1c' : ENCRE, fontWeight: 600 }}>{p.heuresPassees} h</strong>
               <span style={{ color: ENCRE3 }}> / {p.budget} h</span>
             </td>
+            <HeuresSemaine heures={heures.get(p.nom) ?? 0} />
             <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{jolieDate(p.echeance)}</td>
             <td style={td}>
               {p.faitCetteSemaine.length > 0 ? p.faitCetteSemaine.join(' · ') : <span style={{ color: ENCRE3 }}>rien de clos cette semaine</span>}
@@ -642,7 +701,19 @@ function BlocNotes({ groupes }: { groupes: GroupeNotes[] }) {
 
 // -------------------------------------------------------------------- Retards
 
-function TableRetard({ taches, members, referenceIso, notes }: { taches: ProjectTask[]; members: TeamMember[]; referenceIso: string; notes: Map<string, GroupeNotes[]> }) {
+function TableRetard({
+  taches,
+  members,
+  referenceIso,
+  notes,
+  heures,
+}: {
+  taches: ProjectTask[];
+  members: TeamMember[];
+  referenceIso: string;
+  notes: Map<string, GroupeNotes[]>;
+  heures: Map<string, number>;
+}) {
   if (taches.length === 0) return <Vide texte="Aucune — tout est dans les temps." />;
   const iso = referenceIso;
   return (
@@ -654,6 +725,7 @@ function TableRetard({ taches, members, referenceIso, notes }: { taches: Project
           <th style={{ ...th, width: 140 }}>Qui</th>
           <th style={{ ...th, width: 86 }}>Échéance</th>
           <th style={th}>Retard</th>
+          <th style={{ ...th, width: 86, textAlign: 'right' }}>Cette semaine</th>
         </tr>
       </thead>
       <tbody>
@@ -674,8 +746,9 @@ function TableRetard({ taches, members, referenceIso, notes }: { taches: Project
               <td style={td}>{noms(t, members)}</td>
               <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{jolieDate(t.dueDate)}</td>
               <td style={{ ...td, color: '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>+{retard} j</td>
+              <HeuresSemaine heures={heures.get(t.id) ?? 0} />
             </tr>
-            <LigneNotes groupes={notes.get(t.id)} colonnes={5} />
+            <LigneNotes groupes={notes.get(t.id)} colonnes={6} />
             </Fragment>
           );
         })}
@@ -685,6 +758,103 @@ function TableRetard({ taches, members, referenceIso, notes }: { taches: Project
 }
 
 // --------------------------------------------------------------- Sujets prévus
+
+/**
+ * Les heures de la semaine, du plus gros consommateur au plus petit, et la marque de ce
+ * dont le rapport ne parle jamais.
+ *
+ * ON PART DE LA RÉALITÉ, pas de l'ordre du jour. Toutes les autres sections partent de ce
+ * qui ne va pas — incidents ouverts, projets à l'arrêt, retards — et passent donc à côté
+ * du travail qui se fait sans faire de bruit. Vingt-huit heures de MCO courant qui
+ * mangent le cinquième d'une semaine ne figurent dans aucune section, par construction :
+ * elles ne posent aucun problème, elles consomment simplement la semaine. C'est
+ * exactement ce qu'une réunion d'équipe a besoin de savoir avant de promettre autre chose.
+ *
+ * « Au rapport » veut dire : le sujet apparaît dans les incidents, les projets, les
+ * tâches en retard ou les sujets commentés. Pas dans l'ordre du jour, qui est fait de
+ * phrases et non de tâches.
+ */
+function OuEstPasseeLaSemaine({ report }: { report: MeetingReport }) {
+  const { lignes, total, horsRapport, citesSansHeures } = report.activite;
+  if (total === 0) {
+    return <Vide texte="Aucune heure saisie cette semaine — il n'y a rien à mettre en face du rapport." />;
+  }
+  const max = Math.max(...lignes.map((l) => l.heures), 1);
+  const visibles = lignes.slice(0, 8);
+  const reste = lignes.slice(8);
+  const heuresReste = Math.round(reste.reduce((n, l) => n + l.heures, 0) * 10) / 10;
+
+  return (
+    <>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <th style={{ ...th, width: '46%' }}>Sujet</th>
+            <th style={{ ...th, width: 180 }}>Heures</th>
+            <th style={{ ...th, width: 90 }}>Nature</th>
+            <th style={{ ...th, textAlign: 'right' }}>Au rapport ?</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visibles.map((l) => (
+            <tr key={l.cle} style={{ breakInside: 'avoid' }}>
+              <td style={{ ...td, color: ENCRE, fontWeight: 500 }}>
+                {l.type && (
+                  <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: COULEUR_NATURE[l.type], marginRight: 7 }} />
+                )}
+                {l.titre}
+              </td>
+              <td style={td}>
+                {/* Une seule série, une seule teinte : la barre ne sert qu'à comparer des
+                    longueurs, le chiffre reste écrit à côté. */}
+                <span
+                  aria-hidden
+                  style={{
+                    display: 'inline-block',
+                    width: `${Math.round((l.heures / max) * 120)}px`,
+                    height: 6,
+                    borderRadius: 3,
+                    background: '#ddd6fe',
+                    marginRight: 7,
+                    verticalAlign: 'middle',
+                  }}
+                />
+                <span style={{ fontVariantNumeric: 'tabular-nums', color: ENCRE }}>{l.heures} h</span>
+              </td>
+              <td style={{ ...td, color: ENCRE3 }}>{l.type ?? '—'}</td>
+              <td style={{ ...td, textAlign: 'right', fontWeight: 600, color: l.auRapport ? '#047857' : '#b91c1c' }}>
+                {l.auRapport ? 'oui' : 'jamais cité'}
+              </td>
+            </tr>
+          ))}
+          {reste.length > 0 && (
+            <tr>
+              <td colSpan={4} style={{ ...td, color: ENCRE3 }}>
+                … {reste.length} autre(s) sujet(s), {heuresReste} h au total
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <div style={{ marginTop: 8, fontSize: 12.5, color: ENCRE2 }}>
+        <strong style={{ color: ENCRE }}>{horsRapport} h</strong> sur {total} h —{' '}
+        <strong style={{ color: ENCRE }}>{Math.round((horsRapport / total) * 100)} %</strong> de la semaine — sont allées à
+        des sujets dont ce rapport ne parle pas.
+      </div>
+      {citesSansHeures.length > 0 && (
+        <div style={{ marginTop: 6, fontSize: 12.5, color: '#b45309' }}>
+          ⚠ {citesSansHeures.length} sujet(s) du rapport n'ont reçu aucune heure cette semaine :{' '}
+          {citesSansHeures.map((c) => c.titre).join(' · ')}.
+        </div>
+      )}
+      <div style={{ marginTop: 8, fontSize: 11, color: ENCRE3 }}>
+        Ce n'est pas un reproche : une semaine d'infrastructure est faite d'imprévus. C'est le chiffre qui dit s'ils sont
+        l'exception ou la règle, et il ne se voit nulle part ailleurs.
+      </div>
+    </>
+  );
+}
 
 function ListeSujets({ report }: { report: MeetingReport }) {
   const vide = report.semaines.every((s) => s.sujets.length === 0);

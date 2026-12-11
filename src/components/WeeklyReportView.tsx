@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store/useStore';
-import { addDays, formatWeekRange, startOfWeek } from '../lib/date';
+import { addDays, formatWeekRange, startOfWeek, toISODate } from '../lib/date';
 import { computeMeetingReport, libelleSemaine } from '../lib/meetingReport';
 import { buildMarkdownReport } from '../lib/weeklyReport';
 import { buildReunionPayload } from '../lib/reunionPayload';
@@ -10,6 +10,7 @@ import { isServerMode } from '../lib/serverMode';
 import { getStoredMemberId } from '../lib/identity';
 import { ModeSwitcher } from './ui';
 import { ReunionDocument } from './ReunionDocument';
+import { OrdreDuJourCard } from './OrdreDuJourCard';
 import { ReunionProjection } from './ReunionProjection';
 import { ReunionSynthese } from './ReunionSynthese';
 import { SendReunionModal } from './SendReunionModal';
@@ -51,7 +52,7 @@ const VUES = ['reunion', 'projection', 'synthese'] as const;
 type Vue = (typeof VUES)[number];
 
 export function WeeklyReportView() {
-  const { members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents } = useStore();
+  const { members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, pointsReunion } = useStore();
   const [weekOffset, setWeekOffset] = useState(0);
   const [vue, setVue] = useViewMode<Vue>('rapport-reunion', VUES, 'reunion');
   const [copied, setCopied] = useState(false);
@@ -77,10 +78,11 @@ export function WeeklyReportView() {
         roadmapItems,
         journalEntries,
         referents,
+        pointsManuels: pointsReunion,
         seuilPresence,
         recurrences,
       }),
-    [debutMs, members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, seuilPresence, recurrences]
+    [debutMs, members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, pointsReunion, seuilPresence, recurrences]
   );
 
   // Qui signe le document. Le choix mémorisé dans « Ma journée » sert de source : il a
@@ -229,6 +231,11 @@ export function WeeklyReportView() {
       {erreur && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 print:hidden dark:bg-red-500/10 dark:text-red-300">{erreur}</p>
       )}
+
+      {/* L'espace de travail, au-dessus du document : on n'écrit pas dans un document qui
+          part par mail. Les points posés ici apparaissent dans l'ordre du jour ci-dessous,
+          avec le nom de qui les a inscrits. */}
+      <OrdreDuJourCard semaine={toISODate(report.semaineEcoulee[0])} auteur={auteur} />
 
       {vue === 'reunion' && (
         <div className="overflow-x-auto rounded-xl bg-slate-200/60 p-4 print:overflow-visible print:bg-white print:p-0 dark:bg-slate-800">

@@ -102,6 +102,7 @@ export function ReunionSynthese({
             {report.points.slice(0, 5).map((p) => (
               <li key={p.id} style={{ marginBottom: 2 }}>
                 {p.texte}
+                {p.manuel && p.source && <span style={{ color: ENCRE3 }}> — {p.source}</span>}
               </li>
             ))}
           </ol>
@@ -156,6 +157,27 @@ export function ReunionSynthese({
                 <div style={{ fontSize: 11, color: ENCRE3, marginTop: 4 }}>
                   {report.notes.length > 3 && `${report.notes.length - 3} autre(s) sujet(s) commenté(s). `}
                   Le texte entier est dans la vue Réunion.
+                </div>
+              </>
+            )}
+
+            {/* Une page de synthèse n'a pas la place d'un tableau : trois lignes suffisent
+                à dire où la semaine est passée, et surtout ce qui l'a mangée sans être
+                cité nulle part ailleurs. */}
+            {report.activite.total > 0 && (
+              <>
+                <Titre style={{ marginTop: 14 }}>Où est passée la semaine</Titre>
+                <div style={{ fontSize: 12, color: ENCRE2, lineHeight: 1.6 }}>
+                  {report.activite.lignes.slice(0, 3).map((l) => (
+                    <div key={l.cle}>
+                      <span style={{ color: l.auRapport ? ENCRE : '#b91c1c', fontWeight: 500 }}>{l.titre}</span> —{' '}
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{l.heures} h</span>
+                      {!l.auRapport && <span style={{ color: '#b91c1c' }}> · jamais cité</span>}
+                    </div>
+                  ))}
+                  <div style={{ color: ENCRE3, marginTop: 2 }}>
+                    {report.activite.horsRapport} h sur {report.activite.total} h hors des sujets du rapport.
+                  </div>
                 </div>
               </>
             )}

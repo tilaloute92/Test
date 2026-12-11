@@ -6,7 +6,8 @@ import { avancementProjet } from './avancement';
 import { jourCourt, pourcent, presenceJours, SEUIL_PRESENCE_DEFAUT } from './presence';
 export { ETIQUETTES_ABSENCE } from './presence';
 import { etatSemaine, joursDeGarde, joursNonPourvus, moisDe, rotation, type JourReferent, type PartRotation } from './referents';
-import type { Absence, AbsenceType, JournalEntry, PlanningSlot, ProjectTask, ReferentJour, TeamMember, TimeEntry } from '../types';
+import { activiteDeLaSemaine, cleSujet, type ActiviteSemaine } from './activiteSemaine';
+import type { Absence, AbsenceType, JournalEntry, PlanningSlot, PointManuel, ProjectTask, ReferentJour, TaskType, TeamMember, TimeEntry } from '../types';
 
 /**
  * Rapport de réunion d'équipe.
@@ -88,6 +89,9 @@ export function numeroterSections(avecAutres: boolean) {
     // Le recueil vient APRÈS les trois tableaux : ce qu'il contient est, par définition,
     // ce qu'aucun d'eux ne portait.
     autres: avecAutres ? suivant() : 0,
+    // La semaine réellement passée ferme la rétrospective, juste avant que le document
+    // ne se tourne vers les deux semaines à venir.
+    semaine: suivant(),
     sujets: suivant(),
     // Le tour de garde est tourné vers la semaine suivante, comme les sujets : il se lit
     // juste après, et juste avant les absences — dont il dépend.
@@ -585,6 +589,10 @@ export interface PointAborder {
   texte: string;
   /** D'où vient le point. Affiché en gris à côté : on doit pouvoir le contester. */
   source: string;
+  /** Écrit à la main par quelqu'un, et non déduit des données. */
+  manuel?: boolean;
+  /** Semaine d'origine si le point a été reporté. */
+  reporteDe?: string;
 }
 
 /**
@@ -726,6 +734,8 @@ export interface MeetingReport {
   /** Les notes écrites dans le journal pendant la semaine, groupées par sujet. */
   notes: GroupeNotes[];
   points: PointAborder[];
+  /** Où la semaine est réellement passée, et ce que le rapport n'en dit pas. */
+  activite: ActiviteSemaine;
   /** Le tour de garde de la SEMAINE SUIVANTE — celle qu'on organise en réunion — et la
    *  rotation du mois en cours, qui dit si la charge est partagée. */
   referents: { jours: JourReferent[]; rotation: PartRotation[] };
@@ -747,6 +757,8 @@ export function computeMeetingReport(opts: {
   /** Le tour de garde. Omis, la section annonce une semaine à organiser plutôt que de
    *  faire croire qu'elle est vide. */
   referents?: ReferentJour[];
+  /** Les points écrits à la main. Seuls ceux de la semaine rapportée sont repris. */
+  pointsManuels?: PointManuel[];
   /** Seuil en vigueur pour le service (voir src/lib/presence.ts). */
   seuilPresence?: number;
   /** Créneaux récurrents du service (voir src/lib/recurrences.ts). */
@@ -785,6 +797,26 @@ export function computeMeetingReport(opts: {
   const tourDeGarde = etatSemaine(joursDeGarde(s1), opts.referents ?? [], members, absences);
   const mois = moisDe(maintenant);
 
+  /**
+   * CE DONT LE RAPPORT PARLE, pour pouvoir dire ensuite ce dont il ne parle pas. On
+   * recense les sujets de chaque section de contenu — incidents ouverts et résolus,
+   * projets, tâches en retard, sujets commentés dans le journal — et non les points de
+   * l'ordre du jour, qui sont des phrases et non des tâches.
+   */
+  const cites = new Map<string, { titre: string; type: TaskType | null }>();
+  const citer = (t: ProjectTask) =>
+    cites.set(cleSujet(t), { titre: t.type === 'Projet' && t.project ? t.project : t.title, type: t.type });
+  for (const t of hebdo.openCriticalIncidents) citer(t);
+  for (const t of hebdo.incidentsResolved) citer(t);
+  for (const t of hebdo.overdueTasks) citer(t);
+  for (const p of projets) cites.set(`projet:${p.nom}`, { titre: p.nom, type: 'Projet' });
+  for (const g of notes) {
+    const t = tasks.find((x) => x.id === g.taskId);
+    if (t) citer(t);
+  }
+
+  const activite = activiteDeLaSemaine({ semaine: semaineEcoulee, timeEntries, tasks, cites });
+
   const points = construirePoints({
     rapport: hebdo,
     projets,
@@ -796,6 +828,26 @@ export function computeMeetingReport(opts: {
     aujourdhui: maintenant,
     referentsSemaineSuivante: tourDeGarde,
   });
+
+  /**
+   * Les points écrits à la main s'ajoutent À LA SUITE des points déduits.
+   *
+   * Pas avant : ce que les données signalent est ce qu'on risque le plus d'oublier, et
+   * c'est précisément ce qu'un ordre du jour retapé de mémoire laisse de côté. Pas
+   * fondus non plus : chacun porte le nom de qui l'a inscrit, parce qu'un point à
+   * l'ordre du jour a toujours un demandeur à qui la question revient.
+   */
+  const lundiIso = toISODate(lundi);
+  for (const p of opts.pointsManuels ?? []) {
+    if (p.semaine !== lundiIso) continue;
+    points.push({
+      id: p.id,
+      texte: p.texte,
+      source: p.auteur,
+      manuel: true,
+      ...(p.reporteDe ? { reporteDe: p.reporteDe } : {}),
+    });
+  }
 
   // getWorkingDaysOfWeek renvoie lundi → dimanche : l'index 0 est donc lundi.
   const dateReunion = semaineEcoulee[(JOUR_REUNION + 6) % 7];
@@ -810,6 +862,7 @@ export function computeMeetingReport(opts: {
     projets,
     notes,
     points,
+    activite,
     referents: { jours: tourDeGarde, rotation: rotation(opts.referents ?? [], members, mois.debut, mois.fin) },
     genereLe: maintenant,
   };

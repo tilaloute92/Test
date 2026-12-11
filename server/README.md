@@ -204,6 +204,29 @@ le relit en novembre. Les trente derniers sont gardés, au-delà les plus ancien
 Déclenchement **à la demande uniquement** : il n'y a pas d'équivalent de `DAILY_MAIL_AT` pour
 le rapport de réunion. Rien ne part sans un clic, après relecture et choix des destinataires.
 
+## Points d'ordre du jour écrits à la main
+
+Collection `pointsReunion` (`data/equipes/<id>/business-pointsReunion.json`), un
+enregistrement par point :
+
+```json
+{ "id": "pr…", "semaine": "2026-12-07", "texte": "Commander les switchs de secours",
+  "auteur": "K. Belkacem", "creeLe": "2026-12-09T08:12:00Z", "reporteDe": "2026-11-30" }
+```
+
+`semaine` est le LUNDI de la semaine de réunion : un point sert une séance. Reporter un
+point, c'est en créer un sur la semaine suivante avec `reporteDe` et retirer celui-ci —
+d'où la mention « reporté » à l'affichage, et le fait qu'un report répété se voie.
+
+| Route | Ce qu'elle fait |
+|---|---|
+| `POST /api/data/points-reunion` | Inscrit un point. |
+| `PATCH /api/data/points-reunion/:id` | Réécrit son texte. |
+| `DELETE /api/data/points-reunion/:id` | Le retire. |
+
+Le rapport les ajoute **à la suite** des points déduits (voir `numeroterSections` et
+`computeMeetingReport`), avec le nom de leur auteur au lieu d'une origine de calcul.
+
 ## Relevé mensuel de la charge
 
 `data/equipes/<id>/charge-archive.json`, une ligne par mois clos :

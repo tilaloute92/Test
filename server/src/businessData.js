@@ -31,7 +31,7 @@ import { readJsonEquipe, writeJsonEquipe } from './dataStore.js';
  * ici, et les compteurs de version ci-dessous supposent explicitement un seul processus.
  */
 
-const COLLECTIONS = ['members', 'tasks', 'planningSlots', 'timeEntries', 'absences', 'roadmapItems', 'copils', 'journalEntries', 'referents'];
+const COLLECTIONS = ['members', 'tasks', 'planningSlots', 'timeEntries', 'absences', 'roadmapItems', 'copils', 'journalEntries', 'referents', 'pointsReunion'];
 const META_FILE = 'business-meta.json';
 /** Le relevé mensuel de la charge — voir chargeArchive.js. Ce n'est pas une collection
  *  métier : personne ne l'édite, le serveur seul l'écrit, et il survit à la purge. */
@@ -137,6 +137,7 @@ export function getSnapshot(equipe) {
     copils: esp.cache.copils,
     journalEntries: esp.cache.journalEntries,
     referents: esp.cache.referents,
+    pointsReunion: esp.cache.pointsReunion,
     chargeArchive: esp.archive,
     ...getStatus(equipe),
   };
@@ -429,6 +430,30 @@ export function removeAbsence(equipe, id) {
   const esp = espace(equipe);
   esp.cache.absences = esp.cache.absences.filter((a) => a.id !== id);
   persist(esp, 'absences');
+}
+
+// --- Points d'ordre du jour écrits à la main ---
+export function addPointReunion(equipe, payload) {
+  const esp = espace(equipe);
+  const item = { ...payload, id: idOrNext(payload, 'pr') };
+  esp.cache.pointsReunion.push(item);
+  persist(esp, 'pointsReunion');
+  return item;
+}
+
+export function updatePointReunion(equipe, id, patch) {
+  const esp = espace(equipe);
+  const item = esp.cache.pointsReunion.find((p) => p.id === id);
+  if (!item) return null;
+  Object.assign(item, patch, { id });
+  persist(esp, 'pointsReunion');
+  return item;
+}
+
+export function removePointReunion(equipe, id) {
+  const esp = espace(equipe);
+  esp.cache.pointsReunion = esp.cache.pointsReunion.filter((p) => p.id !== id);
+  persist(esp, 'pointsReunion');
 }
 
 // --- Relevé mensuel de la charge (voir chargeArchive.js) ---

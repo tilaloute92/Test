@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, JournalEntry, MoisArchive, PlanningSlot, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, JournalEntry, MoisArchive, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import {
   absences as seedAbsences,
   apiConnections as seedApiConnections,
@@ -30,8 +30,10 @@ import {
   syncAddRoadmapItem,
   syncAddTask,
   syncAddTimeEntry,
+  syncAddPointReunion,
   syncClearReferent,
   syncRemoveAbsence,
+  syncRemovePointReunion,
   syncRemoveCopil,
   syncRemoveJournalEntry,
   syncRemoveMember,
@@ -40,6 +42,7 @@ import {
   syncRemoveTimeEntry,
   syncSetPlanningSlot,
   syncSetReferent,
+  syncUpdatePointReunion,
   syncUpdateCopil,
   syncUpdateJournalNote,
   syncUpdateMember,
@@ -70,6 +73,8 @@ export interface SharedSnapshot {
   copils: Copil[];
   journalEntries: JournalEntry[];
   referents: ReferentJour[];
+  /** Points d'ordre du jour écrits à la main, par semaine de réunion. */
+  pointsReunion: PointManuel[];
   /** Relevé mensuel de la charge, produit par le serveur. En lecture seule ici : aucune
    *  action du navigateur ne l'écrit, il arrive avec l'instantané. */
   chargeArchive: MoisArchive[];
@@ -117,6 +122,11 @@ export interface StoreState extends SharedSnapshot {
    *  désigner remplace. */
   setReferentJour: (date: string, memberId: string | null) => void;
 
+  /** Inscrit un point à l'ordre du jour d'une semaine. */
+  addPointReunion: (semaine: string, texte: string, auteur: string, reporteDe?: string) => void;
+  updatePointReunion: (id: string, texte: string) => void;
+  removePointReunion: (id: string) => void;
+
   addApiConnection: (connection: Omit<ApiConnection, 'id'>) => void;
   updateApiConnection: (id: string, patch: Partial<ApiConnection>) => void;
   removeApiConnection: (id: string) => void;
@@ -151,7 +161,7 @@ export interface StoreState extends SharedSnapshot {
 const nextId = (prefix: string) => makeId(prefix);
 
 /** Les collections partagées, dans l'ordre de SharedSnapshot — utilisé par la persistance. */
-const SHARED_KEYS = ['members', 'tasks', 'planningSlots', 'timeEntries', 'absences', 'roadmapItems', 'copils', 'journalEntries', 'referents', 'chargeArchive'] as const;
+const SHARED_KEYS = ['members', 'tasks', 'planningSlots', 'timeEntries', 'absences', 'roadmapItems', 'copils', 'journalEntries', 'referents', 'pointsReunion', 'chargeArchive'] as const;
 
 const emptyCollections = (): SharedSnapshot => ({
   members: [],
@@ -163,6 +173,7 @@ const emptyCollections = (): SharedSnapshot => ({
   copils: [],
   journalEntries: [],
   referents: [],
+  pointsReunion: [],
   chargeArchive: [],
 });
 
@@ -179,6 +190,7 @@ const seedCollections = (): SharedSnapshot => ({
   // donnée d'exemple. Une semaine pré-remplie donnerait l'illusion d'une organisation
   // décidée par l'application.
   referents: [],
+  pointsReunion: [],
   // Le relevé mensuel n'existe qu'en mode client/serveur : c'est le serveur qui arrête
   // les mois, et lui seul tourne quand personne n'a l'application ouverte.
   chargeArchive: [],
@@ -436,6 +448,30 @@ export const useStore = create<StoreState>()(
       removeAbsence: (id) => {
         set((s) => ({ absences: s.absences.filter((a) => a.id !== id) }));
         syncWrite('suppression absence', syncRemoveAbsence(id));
+      },
+
+      addPointReunion: (semaine, texte, auteur, reporteDe) => {
+        const item: PointManuel = {
+          id: nextId('pr'),
+          semaine,
+          texte: texte.trim(),
+          auteur,
+          creeLe: new Date().toISOString(),
+          ...(reporteDe ? { reporteDe } : {}),
+        };
+        if (!item.texte) return;
+        set((s) => ({ pointsReunion: [...s.pointsReunion, item] }));
+        syncWrite("point d'ordre du jour", syncAddPointReunion(item));
+      },
+      updatePointReunion: (id, texte) => {
+        const propre = texte.trim();
+        if (!propre) return;
+        set((s) => ({ pointsReunion: s.pointsReunion.map((p) => (p.id === id ? { ...p, texte: propre } : p)) }));
+        syncWrite("point d'ordre du jour", syncUpdatePointReunion(id, { texte: propre }));
+      },
+      removePointReunion: (id) => {
+        set((s) => ({ pointsReunion: s.pointsReunion.filter((p) => p.id !== id) }));
+        syncWrite("retrait d'un point", syncRemovePointReunion(id));
       },
 
       setReferentJour: (date, memberId) => {
