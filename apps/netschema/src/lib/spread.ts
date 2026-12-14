@@ -1,4 +1,4 @@
-import { NODE_H, NODE_W } from '../types'
+import { boiteAccroche, retraitRepartition } from './empreinte'
 import type { Point, Side } from './routing'
 
 /**
@@ -15,9 +15,6 @@ import type { Point, Side } from './routing'
 
 /** Écart maximal entre deux accroches voisines sur une même arête. */
 const MAX_STEP = 20
-
-/** Marge conservée aux coins de la boîte. */
-const MARGIN = 16
 
 export interface SpreadEnd {
   /** Équipement sur lequel cette extrémité est branchée. */
@@ -153,7 +150,8 @@ export function spreadAnchors(links: SpreadInput[]): Map<string, SpreadResult> {
   for (const [key, entries] of groups) {
     if (entries.length < 2) continue
     const vertical = key.endsWith('|top') || key.endsWith('|bottom')
-    const usable = (vertical ? NODE_W : NODE_H) / 2 - MARGIN
+    const { w, h } = boiteAccroche()
+    const usable = (vertical ? w : h) / 2 - retraitRepartition()
     // Rangées dans l'ordre de leurs destinations, les accroches ne se croisent pas entre
     // elles : la liaison qui part le plus à gauche sort le plus à gauche.
     const sorted = [...entries].sort((x, y) => x.along - y.along || x.id.localeCompare(y.id))

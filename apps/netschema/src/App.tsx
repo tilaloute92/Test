@@ -58,6 +58,7 @@ export default function App() {
   const toast = useDiagram((s) => s.toast)
   const appView = useDiagram((s) => s.appView)
   const interfaceUi = useDiagram((s) => s.interfaceUi)
+  const apparence = useDiagram((s) => s.apparence)
   const paletteOpen = useDiagram((s) => s.paletteOpen)
   const inspectorOpen = useDiagram((s) => s.inspectorOpen)
   const sessionReady = useSession((s) => s.ready)
@@ -302,7 +303,8 @@ export default function App() {
         <Languette cote="gauche" onClick={() => useDiagram.getState().setPanelOpen('palette', true)} />
       )}
       <main className="min-w-0 flex-1">
-        <Canvas svgRef={svgRef} />
+        {/* La clé : changer d'apparence refait tous les tracés, d'un coup et sans reste. */}
+        <Canvas key={apparence} svgRef={svgRef} />
       </main>
       {!inspectorOpen && (
         <Languette cote="droite" onClick={() => useDiagram.getState().setPanelOpen('inspecteur', true)} />

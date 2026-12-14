@@ -1,3 +1,4 @@
+import { boiteAccroche } from './empreinte'
 import {
   NODE_H,
   NODE_W,
@@ -178,11 +179,13 @@ function sideToward(node: NetNode, target: Point, forced: AnchorSide | undefined
 
 function anchorPoint(node: NetNode, side: Side, offset: number): Point {
   const vertical = side === 'top' || side === 'bottom'
-  const shift = clamp(offset, (vertical ? NODE_W : NODE_H) / 2 - 14)
-  if (side === 'top') return { x: node.x + shift, y: node.y - NODE_H / 2 }
-  if (side === 'bottom') return { x: node.x + shift, y: node.y + NODE_H / 2 }
-  if (side === 'left') return { x: node.x - NODE_W / 2, y: node.y + shift }
-  return { x: node.x + NODE_W / 2, y: node.y + shift }
+  // La boîte touchée dépend de l'apparence : la carte entière, ou la silhouette seule.
+  const { w, h } = boiteAccroche()
+  const shift = clamp(offset, (vertical ? w : h) / 2 - 14)
+  if (side === 'top') return { x: node.x + shift, y: node.y - h / 2 }
+  if (side === 'bottom') return { x: node.x + shift, y: node.y + h / 2 }
+  if (side === 'left') return { x: node.x - w / 2, y: node.y + shift }
+  return { x: node.x + w / 2, y: node.y + shift }
 }
 
 const isVertical = (side: Side) => side === 'top' || side === 'bottom'
@@ -199,7 +202,8 @@ function stub(point: Point, side: Side): Point {
 
 /** Position, en coordonnées du schéma, d'un point d'accroche libre. */
 export function attachToPoint(node: Point, attach: Attach): Point {
-  return { x: node.x + attach.dx * NODE_W, y: node.y + attach.dy * NODE_H }
+  const { w, h } = boiteAccroche()
+  return { x: node.x + attach.dx * w, y: node.y + attach.dy * h }
 }
 
 /**
@@ -209,8 +213,9 @@ export function attachToPoint(node: Point, attach: Attach): Point {
  * pas finir en son milieu.
  */
 export function pointToAttach(node: Point, point: Point): Attach {
-  let dx = Math.max(-0.5, Math.min(0.5, (point.x - node.x) / NODE_W))
-  let dy = Math.max(-0.5, Math.min(0.5, (point.y - node.y) / NODE_H))
+  const { w, h } = boiteAccroche()
+  let dx = Math.max(-0.5, Math.min(0.5, (point.x - node.x) / w))
+  let dy = Math.max(-0.5, Math.min(0.5, (point.y - node.y) / h))
 
   // L'arête la plus proche l'emporte : c'est elle que le pointeur désigne.
   if (Math.abs(dx) >= Math.abs(dy)) dx = dx >= 0 ? 0.5 : -0.5

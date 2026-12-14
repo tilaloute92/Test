@@ -46,7 +46,7 @@ import type {
 /** Tableau vide partagé : une constante, pour que le sélecteur rende toujours la même valeur. */
 const SANS_VLAN: VlanDef[] = []
 
-function deviceOptions() {
+export function deviceOptions() {
   return allDevices()
     .sort((a, b) => a.family.localeCompare(b.family) || a.label.localeCompare(b.label))
     .map((device) => ({ value: device.id, label: `${device.label} — ${device.family}` }))
@@ -57,12 +57,12 @@ const LINK_OPTIONS = (Object.keys(LINKS) as LinkKind[]).map((kind) => ({
   label: LINKS[kind].label,
 }))
 
-const ROLE_OPTIONS = (Object.keys(ROLES) as HaRole[]).map((role) => ({
+export const ROLE_OPTIONS = (Object.keys(ROLES) as HaRole[]).map((role) => ({
   value: role,
   label: ROLES[role].label,
 }))
 
-const RANK_OPTIONS = [
+export const RANK_OPTIONS = [
   { value: 'auto', label: 'Automatique (selon le type)' },
   ...Object.entries(LAYER_LABELS).map(([rank, label]) => ({ value: rank, label: `${rank} — ${label}` })),
 ]
@@ -201,17 +201,19 @@ const DIFFUSIONS = [
  * Les champs vides ne s'impriment pas — un cartouche à moitié rempli reste lisible, et on
  * peut commencer par les deux qui comptent vraiment : l'indice et la date.
  */
-function DocumentForm() {
+export function DocumentForm({ nu = false }: { nu?: boolean } = {}) {
   const bloc = useDiagram((s) => s.diagram.titleBlock)
   const setTitleBlock = useDiagram((s) => s.setTitleBlock)
   const showLegend = useDiagram((s) => s.showLegend)
   const setDisplay = useDiagram((s) => s.setDisplay)
-  const [ouvert, setOuvert] = useState(false)
+  const [replie, setOuvert] = useState(false)
+  const ouvert = nu || replie
 
   return (
     <section>
       <button
         type="button"
+        hidden={nu}
         onClick={() => setOuvert(!ouvert)}
         className="flex w-full items-center justify-between pb-2 text-xs font-semibold uppercase tracking-wide text-slate-600 hover:text-slate-900"
       >
@@ -316,7 +318,7 @@ const ANNOTATION_LABELS: Record<Annotation['kind'], string> = {
 }
 
 /** Fiche d'une annotation : son texte, sa couleur, sa taille. */
-function AnnotationForm({ annotation }: { annotation: Annotation }) {
+export function AnnotationForm({ annotation }: { annotation: Annotation }) {
   const update = useDiagram((s) => s.updateAnnotation)
   const remove = useDiagram((s) => s.removeAnnotation)
   const actuelle = annotationColors(annotation)
@@ -478,7 +480,7 @@ function NodeForm({ node }: { node: NetNode }) {
  * devant. Ces quatre boutons sont le seul moyen de trancher quand deux boîtes se
  * chevauchent — un équipement posé sur un cadre, une grappe dense, un plan de salle serré.
  */
-function ZOrderRow({ ids }: { ids: string[] }) {
+export function ZOrderRow({ ids }: { ids: string[] }) {
   const reorderNodes = useDiagram((s) => s.reorderNodes)
   const buttons: { where: ZOrder; label: string; title: string }[] = [
     { where: 'front', label: 'Premier plan', title: 'Passer devant tout le reste (Ctrl+Maj+F)' },
@@ -518,7 +520,7 @@ function ZOrderRow({ ids }: { ids: string[] }) {
  * efface le choix plutôt que d'inscrire le rose dans le document, pour qu'un schéma où l'on
  * n'a rien décidé reste identique à ce qu'il était.
  */
-function CouleurGrappeField({ cluster }: { cluster: string }) {
+export function CouleurGrappeField({ cluster }: { cluster: string }) {
   const couleurs = useDiagram((s) => s.diagram.clusterColors)
   const setClusterColor = useDiagram((s) => s.setClusterColor)
   const actuelle = couleurGrappe(cluster, couleurs)
@@ -568,7 +570,7 @@ function CouleurGrappeField({ cluster }: { cluster: string }) {
   )
 }
 
-function MecanismeHaField({ node, onChange }: { node: NetNode; onChange: (id: string) => void }) {
+export function MecanismeHaField({ node, onChange }: { node: NetNode; onChange: (id: string) => void }) {
   const constructeur = constructeurDe(node.vendor, node.model)
   const { propres, normalises, autres } = useMemo(
     () => mecanismesPour(node.kind, constructeur),
@@ -679,7 +681,7 @@ function MecanismeHaField({ node, onChange }: { node: NetNode; onChange: (id: st
   )
 }
 
-function MultiNodeForm({ nodes }: { nodes: NetNode[] }) {
+export function MultiNodeForm({ nodes }: { nodes: NetNode[] }) {
   const updateNodes = useDiagram((s) => s.updateNodes)
   const ids = nodes.map((n) => n.id)
   const allPinned = nodes.every((n) => n.pinned)
@@ -755,7 +757,7 @@ function MultiNodeForm({ nodes }: { nodes: NetNode[] }) {
  * et décalés d'un pas, et une rangée de six switches se répartit mal à l'œil. Ce sont les
  * boutons qu'on cherche dans tout outil de dessin.
  */
-function AlignRow({ ids }: { ids: string[] }) {
+export function AlignRow({ ids }: { ids: string[] }) {
   const alignNodes = useDiagram((s) => s.alignNodes)
   const distributeNodes = useDiagram((s) => s.distributeNodes)
   const bouton =
@@ -918,7 +920,7 @@ const ANCHOR_OPTIONS = [
   { value: 'right', label: 'Droite' },
 ]
 
-function LinkForm({ linkId }: { linkId: string }) {
+export function LinkForm({ linkId }: { linkId: string }) {
   const link = useDiagram((s) => s.diagram.links.find((l) => l.id === linkId))
   const nodes = useDiagram((s) => s.diagram.nodes)
   const updateLink = useDiagram((s) => s.updateLink)
@@ -1208,7 +1210,7 @@ function LinkForm({ linkId }: { linkId: string }) {
  * Lisibilité : les deux leviers qui font tenir une architecture complexe sur un écran —
  * le niveau de détail, et le repli des groupes en un bloc unique.
  */
-function ReadabilityForm() {
+export function ReadabilityForm({ nu = false }: { nu?: boolean } = {}) {
   const diagram = useDiagram((s) => s.diagram)
   const detail = useDiagram((s) => s.detail)
   const setDetail = useDiagram((s) => s.setDetail)
@@ -1218,12 +1220,14 @@ function ReadabilityForm() {
   const toggleCollapse = useDiagram((s) => s.toggleCollapse)
   const setCollapsed = useDiagram((s) => s.setCollapsed)
   const groups = collapsibleGroups(diagram)
+  const apparence = useDiagram((s) => s.apparence)
+  const setApparence = useDiagram((s) => s.setApparence)
 
   const TYPE_LABEL = { site: 'Site', zone: 'Zone', cluster: 'Grappe' } as const
 
   return (
     <section>
-      <SectionTitle>Lisibilité</SectionTitle>
+      {!nu && <SectionTitle>Lisibilité</SectionTitle>}
       <div className="flex flex-col gap-2.5">
         {/*
           Durée du clignotement : le temps que le repère tient après « Montrer sur le
@@ -1235,6 +1239,20 @@ function ReadabilityForm() {
           automatique, où il n'avait rien à faire : il ne déplace rien, il règle ce qu'on
           voit.
         */}
+        {/*
+          Apparence des équipements. Le placement est le même dans les deux cas : on peut
+          comparer en basculant, rien ne bouge. Le réglage reste sur le poste.
+        */}
+        <Field label="Équipements dessinés en">
+          <Select
+            value={apparence}
+            onChange={(value) => setApparence(value === 'symboles' ? 'symboles' : 'cartes')}
+            options={[
+              { value: 'cartes', label: 'Cartes — nom et détails dans un cadre' },
+              { value: 'symboles', label: 'Symboles — silhouette, nom dessous' },
+            ]}
+          />
+        </Field>
         <Field label={`Durée du clignotement — ${dureeClignotement} s`}>
           <Slider
             value={dureeClignotement}
@@ -1299,7 +1317,7 @@ function ReadabilityForm() {
   )
 }
 
-function LayoutForm() {
+export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
   const layout = useDiagram((s) => s.layout)
   const setLayout = useDiagram((s) => s.setLayout)
   const applyAutoLayout = useDiagram((s) => s.applyAutoLayout)
@@ -1332,7 +1350,7 @@ function LayoutForm() {
 
   return (
     <section>
-      <SectionTitle>Mise en page</SectionTitle>
+      {!nu && <SectionTitle>Mise en page</SectionTitle>}
       <div className="flex flex-col gap-2.5">
         <Field label="Mode de visualisation">
           <Select

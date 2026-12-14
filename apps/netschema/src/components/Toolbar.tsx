@@ -1,8 +1,7 @@
 import { VUES_LOGIQUES, type VueLogique } from '../lib/vlanViews'
 import { useMemo, useRef } from 'react'
 import { Btn, Menu, MenuItem, MenuSeparator } from './ui'
-import { downloadBlob, downloadPng, downloadSvg, slugify } from '../lib/exportImage'
-import { diagramFileContent, readProjectFile } from '../lib/storage'
+import { enregistrerProjet, exporterImage, ouvrirProjet } from './actionsDocument'
 import { USAGES_VLAN, usagesVlans } from '../lib/vlanUsage'
 import { useDiagram } from '../store/useDiagram'
 import { VIEW_MODES } from '../lib/viewModes'
@@ -42,6 +41,7 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
     [document_, vlanPropagation, vlans.length],
   )
   const viewMode = useDiagram((s) => s.viewMode)
+  const apparence = useDiagram((s) => s.apparence)
   // Une vue logique est une lecture calculée du document : on n'y dessine pas.
   const locked = useDiagram((s) => s.diagram.locked === true || s.viewMode === 'logique')
   const paletteOpen = useDiagram((s) => s.paletteOpen)
@@ -50,43 +50,9 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
 
   const store = useDiagram.getState
 
-  const exportImage = async (format: 'svg' | 'png') => {
-    const svg = svgRef.current
-    if (!svg) return
-    const filename = `${slugify(store().diagram.title)}.${format}`
-    try {
-      if (format === 'svg') downloadSvg(svg, filename)
-      else await downloadPng(svg, filename, 2)
-      store().notify(`Export ${format.toUpperCase()} généré.`)
-    } catch (error) {
-      store().notify(error instanceof Error ? error.message : "L'export a échoué.")
-    }
-  }
-
-  const saveProject = () => {
-    // Le fichier porte le document entier : toutes les pages, pas seulement celle affichée.
-    downloadBlob(
-      new Blob([diagramFileContent(store().classeur())], { type: 'application/json' }),
-      `${slugify(store().diagram.title)}.json`,
-    )
-  }
-
-  const openProject = async (file: File | undefined) => {
-    if (!file) return
-    try {
-      const { classeur, warnings } = await readProjectFile(file)
-      store().loadClasseur(classeur)
-      const equipements = classeur.pages.reduce((total, page) => total + page.nodes.length, 0)
-      const liaisons = classeur.pages.reduce((total, page) => total + page.links.length, 0)
-      store().notify(
-        `« ${file.name} » chargé : ${equipements} équipement(s), ${liaisons} liaison(s), ` +
-          `${classeur.pages.length} page(s).` +
-          (warnings.length > 0 ? ` ${warnings[0]}` : ''),
-      )
-    } catch (error) {
-      store().notify(error instanceof Error ? error.message : 'Fichier illisible.')
-    }
-  }
+  const exportImage = (format: 'svg' | 'png') => exporterImage(svgRef.current, format)
+  const saveProject = enregistrerProjet
+  const openProject = ouvrirProjet
 
   return (
     <header
@@ -314,6 +280,29 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
             }`}
           >
             {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Apparence des équipements : le même plan, en cartes ou en symboles. */}
+      <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Apparence des équipements">
+        {(
+          [
+            ['cartes', 'Cartes', 'Équipements en cartes : nom et détails dans un cadre'],
+            ['symboles', 'Symboles', 'Équipements en symboles : une silhouette par type, le nom dessous'],
+          ] as const
+        ).map(([valeur, libelle, aide]) => (
+          <button
+            key={valeur}
+            type="button"
+            title={aide}
+            aria-pressed={apparence === valeur}
+            onClick={() => store().setApparence(valeur)}
+            className={`rounded-md px-2.5 py-1 text-[12.5px] font-medium transition ${
+              apparence === valeur ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {libelle}
           </button>
         ))}
       </div>

@@ -5,12 +5,13 @@ import { groupSummary, type DisplayNode } from '../lib/derive'
 import { DeviceIcon } from '../lib/icons'
 import type { ModeStyle } from '../lib/viewModes'
 import { NODE_H, NODE_W } from '../types'
+import type { Apparence } from '../lib/empreinte'
+import { textesNoeud, tronquer } from '../lib/textesNoeud'
+import { NodeSymbole } from './NodeSymbole'
 
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value
-}
+const truncate = tronquer
 
-interface Props {
+export interface PropsNoeud {
   node: DisplayNode
   selected: boolean
   isConnectSource: boolean
@@ -22,13 +23,20 @@ interface Props {
   dimmed?: boolean
   /** Habillage du mode de visualisation courant. */
   style: ModeStyle
+  /** Carte rectangulaire (par défaut) ou symbole : voir `empreinte.ts`. */
+  apparence?: Apparence
   onPointerDown: (event: React.PointerEvent<SVGGElement>, node: DisplayNode) => void
   onDoubleClick?: () => void
   /** Survol : l'info-bulle de l'équipement. */
   onHover?: (node: DisplayNode | null, event?: React.PointerEvent<SVGGElement>) => void
 }
 
-export function NodeShape({
+export function NodeShape(props: PropsNoeud) {
+  if (props.apparence === 'symboles') return <NodeSymbole {...props} />
+  return <NodeCarte {...props} />
+}
+
+function NodeCarte({
   node,
   selected,
   isConnectSource,
@@ -40,35 +48,12 @@ export function NodeShape({
   onPointerDown,
   onDoubleClick,
   onHover,
-}: Props) {
+}: PropsNoeud) {
   const meta = deviceMeta(node.kind)
   const group = node.group
   // En mode technique, l'adressage et le matériel restent affichés : c'est ce qu'on vient y
   // chercher. En présentation, la boîte ne porte que son nom.
-  /*
-    Le mode décide s'il y a une seconde ligne ; les trois cases décident de ce qu'elle porte.
-    Le matériel n'est ni une adresse, ni un VLAN, ni un débit : il suit le mode seul.
-  */
-  const withDetails = style.details
-  const details = withDetails
-    ? [
-        showIp ? node.ip : undefined,
-        showVlans ? node.vlan : undefined,
-        node.model,
-        style.dense ? node.serial : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : ''
-  const context = withDetails
-    ? [
-        node.zone,
-        node.cluster ? undefined : node.vip ? `VIP ${node.vip}` : undefined,
-        style.dense && node.owner ? node.owner : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : ''
+  const { details, context } = textesNoeud(node, style, showIp, showVlans)
   const role = node.role && node.role !== 'standalone' ? ROLES[node.role] : undefined
   // Marque du constructeur : un monogramme, dessiné par l'application (voir vendorMarks.ts).
   const marque = group ? null : vendorMark(node.vendor, node.model)

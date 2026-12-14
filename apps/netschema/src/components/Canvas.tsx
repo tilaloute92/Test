@@ -50,6 +50,7 @@ import { assignLanes, corridorOf, spreadAnchors, type SpreadResult } from '../li
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
+import { boiteAccroche } from '../lib/empreinte'
 import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type NetLink, type UsageVlan } from '../types'
 
 interface DragState {
@@ -197,6 +198,9 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   const showAudit = useDiagram((s) => s.showAudit)
   const showLayerLabels = useDiagram((s) => s.showLayerLabels)
   const showIp = useDiagram((s) => s.showIp)
+  const apparence = useDiagram((s) => s.apparence)
+  // Ce qu'on vise à la souris : la carte, ou la silhouette (voir empreinte.ts).
+  const boite = boiteAccroche()
   const showVlans = useDiagram((s) => s.showVlans)
   const showSpeeds = useDiagram((s) => s.showSpeeds)
   // Le filtre des étiquettes, tel que les trois cases le décrivent.
@@ -518,9 +522,9 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   ): Attach | null => {
     // Zone morte au centre : cliquer sur le nom ou l'icône laisse l'accroche se calculer toute
     // seule, comme avant. Partout ailleurs, on désigne un point précis.
-    const margin = 20
+    const margin = apparence === 'symboles' ? 12 : 20
     const nearEdge =
-      Math.abs(point.x - node.x) > NODE_W / 2 - margin || Math.abs(point.y - node.y) > NODE_H / 2 - margin
+      Math.abs(point.x - node.x) > boite.w / 2 - margin || Math.abs(point.y - node.y) > boite.h / 2 - margin
     return nearEdge ? snapAttach(node, point, libre) : null
   }
 
@@ -533,8 +537,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       const node = display.nodes[i]
       if (node.group) continue
       if (
-        Math.abs(point.x - node.x) <= NODE_W / 2 + marge &&
-        Math.abs(point.y - node.y) <= NODE_H / 2 + marge
+        Math.abs(point.x - node.x) <= boite.w / 2 + marge &&
+        Math.abs(point.y - node.y) <= boite.h / 2 + marge
       ) {
         return node
       }
@@ -1238,12 +1242,12 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       liste des VLAN du même câble.
     */
     const obstacles: Rect[] = [
-      ...display.nodes.map((node) => ({
-        x: node.x,
-        y: node.y,
-        width: NODE_W + 4,
-        height: NODE_H + 4,
-      })),
+      // En symboles, l'obstacle est la silhouette et le nom écrit dessous, pas la carte.
+      ...display.nodes.map((node) =>
+        apparence === 'symboles'
+          ? { x: node.x, y: node.y + 10, width: 122, height: boite.h + 26 }
+          : { x: node.x, y: node.y, width: NODE_W + 4, height: NODE_H + 4 },
+      ),
       ...ovales.map(({ agregat, ovale }) => ({
         x: ovale.labelX,
         y: ovale.labelY,
@@ -1287,7 +1291,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     useDiagram.getState().publishLabelPlacements(offsets)
 
     return byLink
-  }, [display.links, display.nodes, geometries, osi, ovales, filtreEtiquettes, showSpeeds, style])
+  }, [display.links, display.nodes, geometries, osi, ovales, filtreEtiquettes, showSpeeds, style, apparence, boite.h])
 
   /**
    * Survol d'une liaison. Un court délai évite que l'info-bulle clignote quand on traverse
@@ -1866,6 +1870,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   link={link}
                   geometry={geometry}
                   selected={selectedLinks.includes(link.id)}
+                  prolonge={apparence === 'symboles'}
                   labels={labels.get(link.id) ?? []}
                   hops={crossings.get(link.id) ?? []}
                   color={linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color}
@@ -1911,6 +1916,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   flagged={own.some((id) => flagged.has(id))}
                   dimmed={display.dimmed.has(node.id) || eteints?.nodes.has(node.id) === true}
                   style={style}
+                  apparence={apparence}
                   onPointerDown={onNodePointerDownStable}
                   onDoubleClick={() => node.group && useDiagram.getState().toggleCollapse(node.group.key)}
                   onHover={onNodeHoverStable}
@@ -2144,10 +2150,10 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   return (
                     <rect
                       key={`impact-${node.id}`}
-                      x={node.x - NODE_W / 2 - 4}
-                      y={node.y - NODE_H / 2 - 4}
-                      width={NODE_W + 8}
-                      height={NODE_H + 8}
+                      x={node.x - boite.w / 2 - 4}
+                      y={node.y - boite.h / 2 - 4}
+                      width={boite.w + 8}
+                      height={boite.h + 8}
                       rx={12}
                       fill={COULEURS_IMPACT[etat]}
                       fillOpacity={etat === 'panne' ? 0.2 : 0.11}
@@ -2269,10 +2275,10 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
               return (
                 <g key="reperes" data-export="false" pointerEvents="none">
                   <rect
-                    x={cible.x - NODE_W / 2 - 3}
-                    y={cible.y - NODE_H / 2 - 3}
-                    width={NODE_W + 6}
-                    height={NODE_H + 6}
+                    x={cible.x - boite.w / 2 - 3}
+                    y={cible.y - boite.h / 2 - 3}
+                    width={boite.w + 6}
+                    height={boite.h + 6}
                     rx={10}
                     fill="none"
                     stroke="#059669"

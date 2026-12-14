@@ -1,3 +1,4 @@
+import { debordBas } from './empreinte'
 import { LAYER_LABELS, rankOf } from './catalog'
 import { NODE_H, NODE_W, type Diagram, type LayoutOptions, type NetNode } from '../types'
 
@@ -274,7 +275,8 @@ export function groupBoxes(
       const minX = Math.min(...row.map((n) => n.x - NODE_W / 2)) - padding
       const maxX = Math.max(...row.map((n) => n.x + NODE_W / 2)) + padding
       const minY = Math.min(...row.map((n) => n.y - NODE_H / 2)) - padding
-      const maxY = Math.max(...row.map((n) => n.y + NODE_H / 2)) + padding
+      // En symboles, le nom est écrit sous l'équipement : le cadre descend pour l'englober.
+      const maxY = Math.max(...row.map((n) => n.y + NODE_H / 2)) + padding + debordBas()
       return { minX, maxX, minY, maxY }
     })
 

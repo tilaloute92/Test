@@ -46,6 +46,7 @@ import { inventoryFromCsv } from '../lib/inventory'
 import { deduceVlans } from '../lib/osi'
 import { analyserVlans } from '../lib/vlanImport'
 import { NODE_H, NODE_W } from '../types'
+import { lireApparence, reglerApparence, type Apparence } from '../lib/empreinte'
 import { modeDefinition } from '../lib/viewModes'
 import { projectionLogique, VUES_LOGIQUES, type VueLogique } from '../lib/vlanViews'
 import { firstFreeUnit, heightOf, rackOccupancy } from '../lib/racks'
@@ -189,6 +190,26 @@ function interfaceInitiale(): 'classique' | 'nouvelle' {
   } catch {
     return 'classique'
   }
+}
+
+const CLE_APPARENCE = 'netschema:apparence'
+
+/**
+ * L'apparence des équipements à l'ouverture : ce que dit l'adresse (`?apparence=symboles`),
+ * sinon le dernier choix, sinon le réglage de construction, sinon les cartes. Le tracé des liaisons en dépend : on le règle
+ * donc ici, avant le premier calcul.
+ */
+function apparenceInitiale(): Apparence {
+  let choix: Apparence = 'cartes'
+  try {
+    const adresse = typeof location !== 'undefined' ? lireApparence(new URLSearchParams(location.search).get('apparence')) : null
+    const memoire = typeof localStorage !== 'undefined' ? lireApparence(localStorage.getItem(CLE_APPARENCE)) : null
+    choix = adresse ?? memoire ?? lireApparence(import.meta.env?.VITE_APPARENCE) ?? 'cartes'
+  } catch {
+    // Adresse ou stockage illisibles : les cartes.
+  }
+  reglerApparence(choix)
+  return choix
 }
 
 /**
@@ -515,6 +536,9 @@ interface DiagramStore {
    */
   interfaceUi: 'classique' | 'nouvelle'
   setInterfaceUi: (interfaceUi: 'classique' | 'nouvelle') => void
+  /** Équipements dessinés en cartes rectangulaires ou en symboles (voir empreinte.ts). */
+  apparence: Apparence
+  setApparence: (apparence: Apparence) => void
   /** Fiche d'équipement ouverte (nouvelle interface) : l'équipement, et la page qui le porte. */
   ficheOuverte: { page: number; id: string } | null
   ouvrirFiche: (id: string, page?: number) => void
@@ -1878,6 +1902,17 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       ficheOuverte: null,
       appView: interfaceUi === 'nouvelle' ? 'home' : state.appView === 'home' ? 'diagram' : state.appView,
     }))
+  },
+  apparence: apparenceInitiale(),
+  setApparence: (apparence) => {
+    try {
+      localStorage.setItem(CLE_APPARENCE, apparence)
+    } catch {
+      // Stockage indisponible : le choix vaut pour la séance.
+    }
+    // Le réglage du tracé d'abord : le plan se redessine dès que l'état change.
+    reglerApparence(apparence)
+    set({ apparence })
   },
   ficheOuverte: null,
   ouvrirFiche: (id, page) => set((state) => ({ ficheOuverte: { id, page: page ?? state.activePage } })),

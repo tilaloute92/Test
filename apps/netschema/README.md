@@ -515,6 +515,33 @@ Le mode **Logique** ouvre trois lectures, détaillées plus bas. Les cases d'aff
 modifiables après coup : le mode donne le point de départ, pas une prison. À la voix :
 « mode présentation », « vue technique », « mode architecture », « vue logique ».
 
+## Cartes ou symboles
+
+Les équipements se dessinent de deux façons, au choix dans la barre d'outils (**Cartes** /
+**Symboles**) ou dans *Lisibilité → Équipements dessinés en* :
+
+- **Cartes** — un rectangle par équipement, qui porte dans son cadre le pictogramme, le nom,
+  l'adresse et le modèle. C'est l'apparence d'origine.
+- **Symboles** — une silhouette en volume par type d'équipement, à la manière des gabarits des
+  outils de dessin de réseau : le palet d'un routeur, le mur de briques d'un pare-feu, le
+  châssis d'un cœur de réseau, le nuage d'un opérateur. Le nom est écrit dessous.
+
+Le placement est le même dans les deux cas : on bascule de l'une à l'autre sans que rien ne
+bouge, et un schéma enregistré se rouvre indifféremment dans les deux. Seul change ce que les
+liaisons viennent toucher — le cadre de la carte, ou la silhouette. Le code couleur des
+familles est conservé : un commutateur d'accès reste vert, un pare-feu reste rouge.
+
+Seize silhouettes couvrent tous les types du catalogue (`src/lib/symboles.ts`) ; le
+pictogramme du type vient préciser la forme quand elle ne suffit pas — un routeur 5G est un
+palet frappé d'une antenne. Un type apporté par un lot ajouté reçoit la silhouette de son
+pictogramme, à défaut celle de sa famille. Les silhouettes sont dessinées par l'application :
+les gabarits des éditeurs sont des œuvres protégées, qu'on ne peut pas redistribuer.
+
+Le choix se retient sur le poste. Une adresse peut l'imposer (`?apparence=symboles`), ce qui
+permet d'envoyer un lien qui ouvre directement dans l'apparence voulue. Les exports en image,
+en SVG et en page interactive reprennent le plan tel qu'il est affiché ; les exports draw.io
+et Visio produisent des formes natives de ces outils, indépendamment de ce réglage.
+
 ## Vues logiques : routage, plan VLAN, domaines de diffusion
 
 Le schéma d'infrastructure répond à « qu'est-ce qui est branché où ». Il ne répond pas à « qui
