@@ -204,6 +204,21 @@ function interfaceInitiale(): 'classique' | 'nouvelle' {
  * plan trop étroit pour céder cette bande, on ne réserve rien.
  */
 const DEBORD_PANNEAU_VOCAL = { paletteOuverte: 190, paletteRepliee: 420 }
+
+/**
+ * Cadrage demandé alors que le plan n'était pas à l'écran : la page concernée, sinon `null`.
+ *
+ * Le plan ne connaît sa taille qu'une fois affiché. Un schéma construit depuis l'accueil ou
+ * depuis l'inventaire est cadré sur la dernière taille connue — celle d'une autre fenêtre,
+ * ou la valeur par défaut si le plan n'a jamais été montré — et s'ouvrait trop zoomé, coupé
+ * sur les bords. On retient donc la demande, et le plan la rejoue en se mesurant.
+ */
+let cadrageEnAttente: number | null = null
+
+/** Le plan est-il à l'écran ? L'accueil n'existe que dans la nouvelle interface. */
+function planAffiche(etat: { appView: AppView; interfaceUi: string }): boolean {
+  return etat.appView === 'diagram' || (etat.appView === 'home' && etat.interfaceUi !== 'nouvelle')
+}
 function bandeMasquee(etat: { voiceOpen: boolean; paletteOpen: boolean; canvasSize: { width: number }; interfaceUi?: string }): number {
   if (!etat.voiceOpen) return 0
   // Dans la nouvelle interface, le menu latéral est sous le panneau : il déborde d'autant moins.
@@ -4148,10 +4163,19 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       }
     }),
 
-  setCanvasSize: (width, height) => set({ canvasSize: { width, height } }),
+  setCanvasSize: (width, height) => {
+    set({ canvasSize: { width, height } })
+    // Un cadrage demandé pendant que le plan était masqué se rejoue à sa vraie taille — sur
+    // la page pour laquelle il avait été demandé seulement : ailleurs, la vue est celle que
+    // l'utilisateur a laissée.
+    const attendu = cadrageEnAttente
+    cadrageEnAttente = null
+    if (attendu !== null && attendu === get().activePage && width > 0 && height > 0) get().fitView()
+  },
 
   fitView: () => {
     const { canvasSize } = get()
+    if (!planAffiche(get())) cadrageEnAttente = get().activePage
     const diagram = get().schemaAffiche()
     if (diagram.nodes.length === 0) {
       set({ view: { zoom: 1, tx: canvasSize.width / 2, ty: canvasSize.height / 2 } })

@@ -112,3 +112,40 @@ describe('la voix sait dans quelle interface elle se trouve', () => {
     }
   })
 })
+
+describe('cadrage demandé pendant que le plan est masqué', () => {
+  it('se rejoue quand le plan se mesure, à sa vraie taille', () => {
+    const s = () => useDiagram.getState()
+    s().setInterfaceUi('nouvelle')
+    s().setCanvasSize(1200, 800)
+    assert.equal(s().appView, 'home')
+    // Depuis l'accueil : le schéma est posé sur une page libre, cadré sur la dernière taille connue.
+    s().addPage('Essai')
+    s().poserArchitecture('agence')
+    const avant = s().view.zoom
+    // Le plan s'affiche et se mesure : plus étroit que la taille supposée.
+    s().setAppView('diagram')
+    s().setCanvasSize(700, 600)
+    assert.ok(s().view.zoom < avant, `zoom ${avant} → ${s().view.zoom}`)
+    // Une fois le plan à l'écran, le redimensionner ne recadre plus de lui-même.
+    const cadre = s().view.zoom
+    s().setCanvasSize(1400, 900)
+    assert.equal(s().view.zoom, cadre)
+    s().setInterfaceUi('classique')
+  })
+
+  it('ne touche pas à la vue d’une autre page que celle demandée', () => {
+    const s = () => useDiagram.getState()
+    s().setInterfaceUi('nouvelle')
+    s().setCanvasSize(1200, 800)
+    s().addPage('Seconde')
+    s().poserArchitecture('agence')
+    // On repart sur la première page, dont la vue est celle qu'on y a laissée.
+    s().selectPage(0)
+    const laissee = { ...s().view }
+    s().setAppView('diagram')
+    s().setCanvasSize(700, 600)
+    assert.deepEqual(s().view, laissee)
+    s().setInterfaceUi('classique')
+  })
+})

@@ -155,18 +155,18 @@ export function Coque({ children }: { children: ReactNode }) {
               onChange={(event) => store().setTitle(event.target.value)}
               aria-label="Titre du document"
               title="Titre du document — cliquez pour le modifier"
-              style={{ width: `${Math.min(34, Math.max(6, titre.length * 0.95 + 1))}ch` }}
+              style={{ width: `calc(${Math.min(34, Math.max(4, titre.length * 0.95 + 1))}ch + 14px)` }}
               className="min-w-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[13.5px] font-semibold text-slate-800 outline-none hover:border-slate-200 focus:border-blue-500 focus:bg-white"
             />
-            <span className="text-slate-400">›</span>
-            <span className="truncate text-slate-600">{appView === 'home' ? 'Accueil' : `${LIBELLES[appView]}${appView === 'guide' ? '' : ` · ${page ?? 'Schéma'}`}`}</span>
+            <span className="hidden text-slate-400 xl:inline">›</span>
+            <span className="hidden truncate text-slate-600 xl:inline">{appView === 'home' ? 'Accueil' : `${LIBELLES[appView]}${appView === 'guide' ? '' : ` · ${page ?? 'Schéma'}`}`}</span>
           </p>
 
           <button
             type="button"
             onClick={() => store().setCommandOpen(true)}
             title="Chercher un équipement, une commande, un module (touche / ou Ctrl+K)"
-            className="ml-auto flex w-64 max-w-[32vw] items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[13px] text-slate-500 transition hover:border-slate-300 hover:bg-white"
+            className="ml-auto flex w-44 max-w-[32vw] shrink-0 items-center xl:w-64 gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[13px] text-slate-500 transition hover:border-slate-300 hover:bg-white"
           >
             <Icone nom="recherche" taille={15} />
             <span className="min-w-0 flex-1 truncate">Rechercher…</span>
@@ -177,7 +177,7 @@ export function Coque({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setAppView('home')}
             title="Créer : décrire un réseau, partir d’une architecture ou de l’inventaire"
-            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-blue-500"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-blue-500"
           >
             <Icone nom="plus" taille={15} />
             Créer
@@ -188,7 +188,7 @@ export function Coque({ children }: { children: ReactNode }) {
             onClick={() => store().basculerEcoute()}
             title="Commande vocale (F2)"
             aria-pressed={voixOuverte}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition ${
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition ${
               voixOuverte ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -222,9 +222,9 @@ function EtatServeur() {
       : savedAt
         ? `Enregistré ${new Date(savedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
         : 'Non enregistré'
-  const bouton = 'rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition hover:bg-slate-100 disabled:opacity-40'
+  const bouton = 'whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition hover:bg-slate-100 disabled:opacity-40'
   return (
-    <div className="flex items-center gap-1 border-l border-slate-200 pl-3">
+    <div className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-3">
       <button type="button" className={bouton} onClick={() => session().setProjectsOpen(true)} title="Schémas du serveur">
         Schémas
       </button>
@@ -244,7 +244,7 @@ function EtatServeur() {
           {libelle}
         </button>
       )}
-      <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11.5px] text-slate-700" title={`Rôle : ${user.role}`}>
+      <span className="max-w-[9rem] truncate rounded-lg bg-slate-100 px-2 py-1 text-[11.5px] text-slate-700" title={`${user.displayName} — rôle : ${user.role}`}>
         {user.displayName}
       </span>
       <button type="button" className={bouton} onClick={() => void session().signOut()} title="Se déconnecter">

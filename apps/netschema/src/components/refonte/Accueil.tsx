@@ -211,8 +211,8 @@ export function Accueil() {
         </section>
 
         {/* ── État du document ──────────────────────────────────────────────── */}
-        <div className="flex items-baseline gap-3 pt-1">
-          <h2 className="text-[15px] font-semibold text-slate-900">État du document</h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pt-1">
+          <h2 className="shrink-0 whitespace-nowrap text-[15px] font-semibold text-slate-900">État du document</h2>
           <p className="text-[12px] text-slate-500">
             Ces indicateurs décrivent la documentation — ce qui manque, ce qui n’a pas de secours. NetSchema ne supervise pas les équipements.
           </p>
