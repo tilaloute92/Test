@@ -154,6 +154,12 @@ export interface Config {
   lockAfterFailures: number
   /** Durée du blocage d'un compte, en minutes. */
   lockMinutes: number
+  /**
+   * Nombre de schémas que le serveur accepte de porter. Sans borne, un compte éditeur peut
+   * remplir le disque — chaque schéma garde en plus vingt versions — et ralentir la liste,
+   * qui les parcourt tous.
+   */
+  maxDiagrams: number
 }
 
 export function loadConfig(): Config {
@@ -183,5 +189,6 @@ export function loadConfig(): Config {
     loginAttempts: envNumber('NETSCHEMA_LOGIN_ATTEMPTS', 10),
     lockAfterFailures: envNumber('NETSCHEMA_LOCK_AFTER_FAILURES', 10),
     lockMinutes: envNumber('NETSCHEMA_LOCK_MINUTES', 15),
+    maxDiagrams: Math.max(1, Math.floor(envNumber('NETSCHEMA_MAX_DIAGRAMS', 500))),
   }
 }

@@ -143,13 +143,17 @@ export class DiagramStore {
     ensureDir(this.histoDir)
   }
 
-  /** Dossier d'historique d'un schéma, créé à la première écriture. */
-  private histoDe(id: string): string | null {
+  /**
+   * Dossier d'historique d'un schéma. Créé à l'écriture seulement (`creer`) : une lecture
+   * qui créerait le dossier laisserait n'importe quel compte en semer autant qu'il veut,
+   * un par identifiant inventé.
+   */
+  private histoDe(id: string, creer = false): string | null {
     const safe = safeId(id)
     if (!safe) return null
     const dossier = pathInside(this.histoDir, safe)
     if (!dossier) return null
-    mkdirSync(dossier, { recursive: true })
+    if (creer) mkdirSync(dossier, { recursive: true })
     return dossier
   }
 
@@ -161,7 +165,7 @@ export class DiagramStore {
    */
   private archiver(id: string, record: DiagramRecord): void {
     try {
-      const dossier = this.histoDe(id)
+      const dossier = this.histoDe(id, true)
       if (!dossier) return
       const nom = `${record.updatedAt.replace(/[:.]/g, '-')}.json`
       const cible = pathInside(dossier, nom)
@@ -223,25 +227,59 @@ export class DiagramStore {
     return pathInside(this.dir, `${safe}.json`)
   }
 
+  /** Nombre de schémas enregistrés. */
+  count(): number {
+    return readdirSync(this.dir).filter((name) => name.endsWith('.json')).length
+  }
+
+  /**
+   * Résumés déjà calculés, par fichier, tant que le fichier n'a pas changé.
+   *
+   * La liste est demandée à chaque ouverture de l'application, par tous les comptes. La
+   * recalculer, c'est relire et empreinter chaque schéma : avec quelques centaines de
+   * schémas volumineux, un seul appel occupait le serveur, et quelques dizaines par minute
+   * le rendaient indisponible pour tout le monde.
+   */
+  private readonly resumes = new Map<string, { mtimeMs: number; size: number; resume: DiagramSummary | null }>()
+
   list(): DiagramSummary[] {
     const files = readdirSync(this.dir).filter((name) => name.endsWith('.json'))
     const summaries: DiagramSummary[] = []
+    const vus = new Set<string>()
     for (const name of files) {
-      const record = readJson<DiagramRecord | null>(resolve(this.dir, name), null)
-      if (!record?.id) continue
-      const diagram = (record.diagram ?? {}) as Record<string, unknown>
-      summaries.push({
-        id: record.id,
-        title: record.title,
-        updatedAt: record.updatedAt,
-        updatedBy: record.updatedBy,
-        version: version(record.diagram),
-        nodes: total(diagram, 'nodes'),
-        links: total(diagram, 'links'),
-        locked: diagram.locked === true,
-        pages: Array.isArray(diagram.pages) ? diagram.pages.length : 1,
-      })
+      const chemin = resolve(this.dir, name)
+      let etat: { mtimeMs: number; size: number }
+      try {
+        etat = statSync(chemin)
+      } catch {
+        continue // supprimé entre la liste du dossier et sa lecture
+      }
+      vus.add(name)
+      const connu = this.resumes.get(name)
+      if (connu && connu.mtimeMs === etat.mtimeMs && connu.size === etat.size) {
+        if (connu.resume) summaries.push(connu.resume)
+        continue
+      }
+      const record = readJson<DiagramRecord | null>(chemin, null)
+      let resume: DiagramSummary | null = null
+      if (record?.id) {
+        const diagram = (record.diagram ?? {}) as Record<string, unknown>
+        resume = {
+          id: record.id,
+          title: record.title,
+          updatedAt: record.updatedAt,
+          updatedBy: record.updatedBy,
+          version: version(record.diagram),
+          nodes: total(diagram, 'nodes'),
+          links: total(diagram, 'links'),
+          locked: diagram.locked === true,
+          pages: Array.isArray(diagram.pages) ? diagram.pages.length : 1,
+        }
+        summaries.push(resume)
+      }
+      this.resumes.set(name, { mtimeMs: etat.mtimeMs, size: etat.size, resume })
     }
+    for (const name of this.resumes.keys()) if (!vus.has(name)) this.resumes.delete(name)
     return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 

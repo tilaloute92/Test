@@ -29,6 +29,12 @@ export interface SessionPayload {
    * mot de passe compromis resterait exploitable jusqu'à l'expiration.
    */
   gen?: number
+  /**
+   * Identifiant de la séance, tiré au hasard à la connexion. C'est lui qu'on inscrit au
+   * registre des séances fermées quand l'utilisateur se déconnecte : sans lui, un cookie
+   * copié avant la déconnexion resterait valable jusqu'à son expiration.
+   */
+  sid?: string
 }
 
 function sign(value: string, secret: string): string {
@@ -41,7 +47,12 @@ export function createSessionCookie(
   minutes: number,
   generation = 0,
 ): string {
-  const payload: SessionPayload = { sub: userId, exp: Date.now() + minutes * 60_000, gen: generation }
+  const payload: SessionPayload = {
+    sub: userId,
+    exp: Date.now() + minutes * 60_000,
+    gen: generation,
+    sid: randomBytes(12).toString('base64url'),
+  }
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
   return `${body}.${sign(body, secret)}`
 }
@@ -61,6 +72,9 @@ export function readSessionCookie(raw: string | undefined, secret: string): Sess
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload
     if (typeof payload.sub !== 'string' || typeof payload.exp !== 'number') return null
     if (payload.exp < Date.now()) return null
+    // Un cookie sans identifiant de séance date d'avant le registre des séances fermées : on
+    // ne saurait pas le révoquer. Il est refusé — une reconnexion en délivre un qui l'a.
+    if (typeof payload.sid !== 'string' || payload.sid.length < 8 || payload.sid.length > 64) return null
     return payload
   } catch {
     return null
@@ -83,8 +97,9 @@ export function newCsrfToken(): string {
  */
 export function cookies(req: Request): Record<string, string> {
   const header = req.headers.cookie
-  if (!header) return {}
-  const jar: Record<string, string> = {}
+  // Sans prototype : un cookie nommé « __proto__ » ou « constructor » n'est qu'une clé.
+  const jar: Record<string, string> = Object.create(null) as Record<string, string>
+  if (!header) return jar
   for (const part of header.split(';')) {
     const index = part.indexOf('=')
     if (index < 0) continue

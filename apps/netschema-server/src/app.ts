@@ -16,11 +16,14 @@ import {
   readSessionCookie,
   sameToken,
   setSessionCookies,
+  type SessionPayload,
 } from './auth/sessions.ts'
+import { MAX_PASSWORD_LENGTH } from './auth/passwords.ts'
 import { ROLES, UserStore, publicUser, type Role, type User } from './auth/users.ts'
 import { AuditLog } from './store/audit.ts'
 import { DiagramStore, checkDiagram } from './store/diagrams.ts'
 import { version as versionDe } from './store/files.ts'
+import type { Revocations } from './store/revocations.ts'
 
 /**
  * Application web et API.
@@ -35,8 +38,13 @@ declare module 'express-serve-static-core' {
   interface Request {
     /** Compte authentifié, posé par le contrôle de session. */
     user?: User
+    /** Séance en cours : ce qu'il faut pour la fermer à la déconnexion. */
+    seance?: SessionPayload
   }
 }
+
+/** Identifiant de connexion le plus long qu'un compte puisse porter. */
+const MAX_USERNAME_LENGTH = 64
 
 const RANKS: Record<Role, number> = { lecteur: 1, editeur: 2, admin: 3 }
 
@@ -45,6 +53,7 @@ export interface Services {
   users: UserStore
   diagrams: DiagramStore
   audit: AuditLog
+  revocations: Revocations
 }
 
 function clientIp(req: Request): string {
@@ -52,7 +61,7 @@ function clientIp(req: Request): string {
 }
 
 export function createApp(services: Services) {
-  const { config, users, diagrams, audit } = services
+  const { config, users, diagrams, audit, revocations } = services
   const app = express()
 
   // Derrière IIS/ARR, l'adresse réelle du client est dans X-Forwarded-For : sans cette
@@ -129,12 +138,16 @@ export function createApp(services: Services) {
   // ── Session ────────────────────────────────────────────────────────────────
   app.use((req, _res, next) => {
     const payload = readSessionCookie(cookies(req)[SESSION_COOKIE], config.sessionSecret)
-    if (payload) {
+    // Une séance fermée par son titulaire ne se rouvre pas avec une copie du cookie.
+    if (payload && !revocations.has(payload.sid ?? '')) {
       const user = users.findById(payload.sub)
       // Le cookie ne vaut que pour la génération de session en cours : un mot de passe changé
       // ou un compte désactivé invalident aussitôt ce qui a été émis avant.
       const generation = user?.sessionGeneration ?? 0
-      if (user && !user.disabled && (payload.gen ?? 0) === generation) req.user = user
+      if (user && !user.disabled && (payload.gen ?? 0) === generation) {
+        req.user = user
+        req.seance = payload
+      }
     }
     next()
   })
@@ -189,6 +202,12 @@ export function createApp(services: Services) {
   })
 
   const api = express.Router()
+  // Rien de ce que répond l'API ne doit rester dans un cache — celui du navigateur, qu'on
+  // retrouve avec « Précédent » après une déconnexion, ou celui d'un proxy partagé.
+  api.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  })
   api.use(apiLimiter)
   api.use(requireCsrf)
 
@@ -224,13 +243,27 @@ export function createApp(services: Services) {
       res.status(400).json({ error: 'Identifiant et mot de passe attendus.' })
       return
     }
+    // Aucun compte ne porte un identifiant ou un mot de passe aussi long : on refuse sans
+    // rien calculer ni rien recopier au journal. Sans cette borne, quelques requêtes à
+    // identifiant géant suffisaient à faire tourner le journal d'audit jusqu'à l'effacer.
+    if (username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+      audit.write('login-refuse', { username: '(saisie hors norme)', ip: clientIp(req), reason: 'invalid' })
+      res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' })
+      return
+    }
 
     const result = await users.authenticate(username, password, {
       lockAfterFailures: config.lockAfterFailures,
       lockMinutes: config.lockMinutes,
     })
     if (!result.ok) {
-      audit.write('login-refuse', { username, ip: clientIp(req), reason: result.reason })
+      // Un identifiant inconnu n'est pas recopié : c'est, une fois sur deux, un mot de passe
+      // tapé dans le mauvais champ, et le journal le garderait en clair.
+      audit.write('login-refuse', {
+        username: result.known ? username.trim() : '(compte inconnu)',
+        ip: clientIp(req),
+        reason: result.reason,
+      })
       const message =
         result.reason === 'locked'
           ? `Compte bloqué temporairement (${config.lockMinutes} minutes) après trop d'échecs.`
@@ -259,6 +292,8 @@ export function createApp(services: Services) {
 
   api.post('/logout', (req, res) => {
     if (req.user) audit.write('logout', { username: req.user.username, ip: clientIp(req) })
+    // Effacer le cookie ne suffit pas : une copie resterait valable. On ferme la séance.
+    if (req.seance?.sid) revocations.revoke(req.seance.sid, req.seance.exp)
     clearSessionCookies(res, config.secureCookies)
     res.json({ ok: true })
   })
@@ -267,6 +302,14 @@ export function createApp(services: Services) {
     const { current, next } = (req.body ?? {}) as { current?: unknown; next?: unknown }
     if (typeof current !== 'string' || typeof next !== 'string') {
       res.status(400).json({ error: 'Mot de passe actuel et nouveau mot de passe attendus.' })
+      return
+    }
+    if (current.length > MAX_PASSWORD_LENGTH) {
+      res.status(401).json({ error: 'Mot de passe actuel incorrect.' })
+      return
+    }
+    if (next === current) {
+      res.status(400).json({ error: 'Le nouveau mot de passe doit différer de l’actuel.' })
       return
     }
     const check = await users.authenticate(req.user!.username, current, {
@@ -299,6 +342,12 @@ export function createApp(services: Services) {
       return
     }
     const name = typeof title === 'string' && title.trim() ? title.trim() : 'Nouveau schéma réseau'
+    if (diagrams.count() >= config.maxDiagrams) {
+      res.status(400).json({
+        error: `Le serveur porte déjà ${config.maxDiagrams} schémas, le maximum autorisé. Supprimez-en, ou relevez NETSCHEMA_MAX_DIAGRAMS.`,
+      })
+      return
+    }
     const created = diagrams.create(name, checked.diagram, req.user!.username)
     audit.write('schema-cree', { id: created.record.id, title: name, username: req.user!.username })
     res.status(201).json({ id: created.record.id, version: created.version, record: created.record })
@@ -372,7 +421,9 @@ export function createApp(services: Services) {
   api.get('/diagrams/:id/historique/:at', requireAuth, (req, res) => {
     const id = String(req.params.id ?? '')
     const at = String(req.params.at ?? '')
-    const record = diagrams.versionAnterieure(id, at)
+    // Comme pour la liste des versions : un schéma supprimé n'a plus d'historique à offrir.
+    // Sans ce contrôle, qui avait noté son identifiant le relisait encore après suppression.
+    const record = diagrams.get(id) ? diagrams.versionAnterieure(id, at) : null
     if (!record) {
       res.status(404).json({ error: 'Version introuvable.' })
       return

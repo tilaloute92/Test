@@ -30,6 +30,7 @@ const file = resolve(dataDir, 'users.json')
 
 const ROLES = ['lecteur', 'editeur', 'admin']
 const MIN_LENGTH = 12
+const MAX_LENGTH = 200
 
 function read() {
   if (!existsSync(file)) return []
@@ -47,14 +48,36 @@ function write(users) {
   renameSync(temporary, file)
 }
 
+/**
+ * Même réglage que le service (src/auth/passwords.ts) : N=32768, r=8, p=3. Une empreinte
+ * plus faible resterait acceptée, mais le service la recalculerait à la première connexion.
+ */
+const COUT = { N: 32768, r: 8, p: 3, maxmem: 256 * 1024 * 1024 }
+
 async function hash(password) {
   const salt = randomBytes(16)
-  const key = await scrypt(password.normalize('NFKC'), salt, 64, { N: 16384, r: 8, p: 1 })
-  return `scrypt$16384$8$1$${salt.toString('base64')}$${key.toString('base64')}`
+  const key = await scrypt(password.normalize('NFKC'), salt, 64, COUT)
+  return ['scrypt', COUT.N, COUT.r, COUT.p, salt.toString('base64'), key.toString('base64')].join('$')
 }
 
-function problem(password) {
+/** Nom affiché : sans caractère de contrôle, 80 caractères au plus — comme côté service. */
+function nomAffiche(valeur, repli) {
+  const propre = [...String(valeur ?? '')]
+    .filter((c) => c.charCodeAt(0) > 31 && (c.charCodeAt(0) < 127 || c.charCodeAt(0) > 159))
+    .join('')
+    .trim()
+    .slice(0, 80)
+  return propre || repli
+}
+
+/** Mêmes règles que le service : un compte créé ici ne doit pas être plus faible. */
+function problem(password, username = '') {
   if (password.length < MIN_LENGTH) return `Au moins ${MIN_LENGTH} caractères.`
+  if (password.length > MAX_LENGTH) return `${MAX_LENGTH} caractères au plus.`
+  const nom = String(username).trim().toLowerCase()
+  if (nom.length >= 4 && password.toLowerCase().includes(nom)) {
+    return 'Le mot de passe ne doit pas contenir l’identifiant du compte.'
+  }
   const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((re) => re.test(password)).length
   if (classes < 3) return 'Mêlez au moins trois catégories : minuscules, majuscules, chiffres, symboles.'
   return null
@@ -148,12 +171,12 @@ try {
       const role = option(rest, 'role', 'editeur')
       if (!ROLES.includes(role)) throw new Error(`Rôle inconnu : ${role} (${ROLES.join(', ')}).`)
       const password = await resolvePassword(rest)
-      const issue = problem(password)
+      const issue = problem(password, target)
       if (issue) throw new Error(issue)
       users.push({
         id: randomUUID(),
         username: target,
-        displayName: option(rest, 'nom', target),
+        displayName: nomAffiche(option(rest, 'nom', target), target),
         role,
         password: await hash(password),
         createdAt: new Date().toISOString(),
@@ -167,9 +190,18 @@ try {
       if (!target) throw new Error('Identifiant attendu : passwd <identifiant>')
       const index = find(users, target)
       const password = await resolvePassword(rest)
-      const issue = problem(password)
+      const issue = problem(password, users[index].username)
       if (issue) throw new Error(issue)
-      users[index] = { ...users[index], password: await hash(password), failures: 0, lockedUntil: undefined }
+      // Génération de séance incrémentée, comme le fait le service : on réinitialise souvent
+      // un mot de passe parce qu'il a fuité, et les séances ouvertes avec l'ancien doivent
+      // tomber tout de suite, pas à leur expiration.
+      users[index] = {
+        ...users[index],
+        password: await hash(password),
+        failures: 0,
+        lockedUntil: undefined,
+        sessionGeneration: (users[index].sessionGeneration ?? 0) + 1,
+      }
       write(users)
       console.log(`Mot de passe de « ${users[index].username} » changé.`)
       break
@@ -189,7 +221,14 @@ try {
     case 'enable': {
       if (!target) throw new Error(`${command} <identifiant>`)
       const index = find(users, target)
-      users[index] = { ...users[index], disabled: command === 'disable' ? true : undefined }
+      const resteUnAdmin = users.some((user, position) => position !== index && user.role === 'admin' && !user.disabled)
+      if (command === 'disable' && !resteUnAdmin) throw new Error('Refusé : il ne resterait aucun administrateur actif.')
+      users[index] = {
+        ...users[index],
+        disabled: command === 'disable' ? true : undefined,
+        // Les séances ouvertes ne survivent ni à la fermeture du compte, ni à sa réouverture.
+        sessionGeneration: (users[index].sessionGeneration ?? 0) + 1,
+      }
       write(users)
       console.log(`« ${users[index].username} » ${command === 'disable' ? 'désactivé' : 'réactivé'}.`)
       break

@@ -346,6 +346,7 @@ relu à chaque démarrage du service : **toute modification demande un redémarr
 | `NETSCHEMA_LOCK_AFTER_FAILURES` | `10` | Échecs consécutifs avant blocage d'un compte |
 | `NETSCHEMA_LOCK_MINUTES` | `15` | Durée du blocage |
 | `NETSCHEMA_MAX_BODY_BYTES` | `8388608` (8 Mo) | Taille maximale d'un schéma envoyé |
+| `NETSCHEMA_MAX_DIAGRAMS` | `500` | Nombre de schémas que le serveur accepte de porter |
 
 Le secret de session n'a pas à être inventé : s'il est absent, le service en tire un au hasard
 au premier démarrage et le conserve dans `session-secret.key` (lisible par lui seul).
@@ -478,9 +479,9 @@ Gestion courante des comptes :
 ```powershell
 node tools\netschema-user.mjs list
 node tools\netschema-user.mjs add mdupont --role editeur
-node tools\netschema-user.mjs passwd mdupont       # réinitialisation, débloque aussi le compte
+node tools\netschema-user.mjs passwd mdupont       # réinitialisation : débloque le compte, ferme ses séances
 node tools\netschema-user.mjs role mdupont admin
-node tools\netschema-user.mjs disable mdupont      # départ : on désactive, on ne supprime pas
+node tools\netschema-user.mjs disable mdupont      # départ : on désactive (séances fermées), on ne supprime pas
 node tools\netschema-user.mjs enable mdupont
 node tools\netschema-user.mjs remove mdupont       # refusé si c'est le dernier admin actif
 ```
@@ -499,7 +500,8 @@ Get-Content C:\ProgramData\NetSchema\data\audit.log -Tail 20
 ```
 
 Le service doit avoir créé, dans le dossier de données : `users.json`, `session-secret.key`,
-le dossier `diagrams\` et `audit.log`.
+le dossier `diagrams\` et `audit.log`. S'y ajoute `seances-fermees.json` à la première
+déconnexion : le registre qui empêche de rejouer le cookie d'une séance fermée.
 
 **Depuis un poste client**, la recette en six points :
 
@@ -621,6 +623,15 @@ cd apps\netschema-server\deploy\windows
 
 Le script recompile et remplace l'installation ; `netschema.env` et le dossier de données sont
 conservés. Une sauvegarde du dossier de données avant mise à jour reste la bonne habitude.
+
+Ce que la mise à jour de sécurité change pour les utilisateurs, une fois pour toutes :
+
+- chacun se reconnecte une fois (les séances ouvertes avant la mise à jour ne portent pas
+  l'identifiant qui permet de les fermer à la déconnexion) ;
+- l'empreinte de chaque mot de passe est recalculée, plus coûteuse à attaquer, à la première
+  connexion réussie — sans rien demander à l'utilisateur ;
+- un compte désactivé ou inexistant reçoit désormais le même refus qu'un mot de passe faux :
+  « Compte désactivé » n'est plus affiché qu'à qui présente le bon mot de passe.
 
 ### Logos des constructeurs
 

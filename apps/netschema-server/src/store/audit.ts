@@ -26,6 +26,8 @@ export type AuditEvent =
 /** Taille au-delà de laquelle le journal tourne, et nombre de générations gardées. */
 const MAX_BYTES = 5 * 1024 * 1024
 const GENERATIONS = 4
+/** Longueur au-delà de laquelle une valeur est coupée dans le journal. */
+const MAX_VALEUR = 200
 
 export class AuditLog {
   private readonly file: string
@@ -36,7 +38,14 @@ export class AuditLog {
   }
 
   write(event: AuditEvent, details: Record<string, unknown>): void {
-    const line = JSON.stringify({ at: new Date().toISOString(), event, ...details })
+    // Une ligne de journal reste une ligne : toute valeur venue d'une requête est bornée ici,
+    // une fois pour toutes, plutôt que chez chaque appelant. Sans cela, une seule valeur de
+    // plusieurs mégaoctets fait tourner le journal et pousse l'historique vers la sortie.
+    const bornes: Record<string, unknown> = {}
+    for (const [cle, valeur] of Object.entries(details)) {
+      bornes[cle] = typeof valeur === 'string' && valeur.length > MAX_VALEUR ? `${valeur.slice(0, MAX_VALEUR)}…` : valeur
+    }
+    const line = JSON.stringify({ at: new Date().toISOString(), event, ...bornes })
     try {
       // Contrôlé à l'écriture plutôt que par une minuterie : un service peut rester des
       // semaines sans rien journaliser, et une minuterie tournerait pour rien.

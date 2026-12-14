@@ -115,7 +115,9 @@ describe('origines de catalogue autorisées', () => {
 })
 
 describe('lecture des cookies', () => {
-  const lire = (entete) => cookies({ headers: { cookie: entete } })
+  // Le résultat n'a pas de prototype (un cookie nommé « __proto__ » n'y est qu'une clé) :
+  // on le recopie dans un objet ordinaire pour le comparer.
+  const lire = (entete) => ({ ...cookies({ headers: { cookie: entete } }) })
 
   it('décode les valeurs encodées', () => {
     assert.deepEqual(lire('a=un%20deux'), { a: 'un deux' })
@@ -129,7 +131,15 @@ describe('lecture des cookies', () => {
   })
 
   it('ignore une en-tête absente ou sans signe égal', () => {
-    assert.deepEqual(cookies({ headers: {} }), {})
+    assert.deepEqual({ ...cookies({ headers: {} }) }, {})
     assert.deepEqual(lire('abc'), {})
+  })
+
+  it('ne confond pas un nom de cookie avec une propriété héritée', () => {
+    const lus = cookies({ headers: { cookie: '__proto__=piege; constructor=x; netschema_sid=abc' } })
+    assert.equal(Object.getPrototypeOf(lus), null)
+    assert.equal(lus.netschema_sid, 'abc')
+    assert.equal(lus.toString, undefined)
+    assert.equal({}.piege, undefined)
   })
 })

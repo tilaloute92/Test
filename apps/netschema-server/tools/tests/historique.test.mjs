@@ -105,9 +105,10 @@ describe('rotation du journal', () => {
     const dir = jetable()
     const journal = new AuditLog(dir)
     const fichier = resolve(dir, 'audit.log')
-    // 5 Mo de seuil : on écrit de quoi le dépasser, avec des détails volumineux.
+    // 5 Mo de seuil : on écrit de quoi le dépasser. Chaque valeur est coupée à 200
+    // caractères par le journal lui-même ; il faut donc beaucoup de lignes, pas de grosses.
     const bourrage = 'x'.repeat(4000)
-    for (let i = 0; i < 1400; i += 1) journal.write('login', { username: `agent${i}`, note: bourrage })
+    for (let i = 0; i < 26000; i += 1) journal.write('login', { username: `agent${i}`, note: bourrage })
     assert.ok(existsSync(`${fichier}.1`), 'une génération a été créée')
     assert.ok(statSync(fichier).size < 6 * 1024 * 1024, 'le courant est reparti petit')
   })

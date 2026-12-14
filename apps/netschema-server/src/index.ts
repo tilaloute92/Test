@@ -6,6 +6,7 @@ import { loadConfig } from './config.ts'
 import { UserStore } from './auth/users.ts'
 import { AuditLog } from './store/audit.ts'
 import { DiagramStore } from './store/diagrams.ts'
+import { Revocations } from './store/revocations.ts'
 
 /**
  * Point d'entrée du service.
@@ -21,6 +22,7 @@ const services = {
   users: new UserStore(config.dataDir),
   diagrams: new DiagramStore(config.dataDir),
   audit: new AuditLog(config.dataDir),
+  revocations: new Revocations(config.dataDir),
 }
 
 const app = createApp(services)
