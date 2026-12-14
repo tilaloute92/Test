@@ -356,7 +356,7 @@ const SCRIPT = `
   document.getElementById('zoom-ajuste').addEventListener('click', function () { ajuster(); });
 
   // ── Fiche d'un équipement ──────────────────────────────────────────────────
-  var parId = {};
+  var parId = Object.create(null);
   donnees.equipements.forEach(function (ligne) { parId[ligne.id] = ligne; });
 
   function echapper(valeur) {
@@ -404,7 +404,7 @@ const SCRIPT = `
   });
 
   // ── Info-bulle des liaisons ────────────────────────────────────────────────
-  var parLiaison = {};
+  var parLiaison = Object.create(null);
   donnees.liaisons.forEach(function (l) { parLiaison[l.id] = l; });
 
   scene.addEventListener('mousemove', function (event) {

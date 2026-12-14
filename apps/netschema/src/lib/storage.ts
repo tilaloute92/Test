@@ -1,6 +1,7 @@
 import { deviceMeta, LINKS, ROLES } from './catalog'
 import { looksLikeDrawio, parseDrawio } from './drawio'
 import { uid } from './ids'
+import { possede } from './tables'
 import type {
   AnchorSide,
   Annotation,
@@ -58,8 +59,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+/*
+  Bornes de lecture.
+
+  Un schéma arrive du serveur, d'un fichier reçu, du presse-papiers : rien n'y est de
+  confiance. Sans plafond, une hauteur d'un milliard d'unités, cent mille équipements ou un
+  nom de dix mégaoctets suffisent à figer l'onglet de quiconque ouvre le document — et sur un
+  serveur partagé, c'est tout le monde. Les plafonds sont larges : aucun schéma réel ne s'en
+  approche.
+*/
+/** Longueur au-delà de laquelle un texte est coupé. */
+const MAX_TEXTE = 4000
+/** Au-delà, le document est refusé plutôt que tronqué : on ne perd pas des données en silence. */
+const MAX_NOEUDS = 20_000
+const MAX_LIAISONS = 60_000
+const MAX_PAGES = 200
+/** Listes annexes : coupées à cette longueur. */
+const MAX_ANNEXES = 5000
+const MAX_POINTS = 200
+/** Étendue du plan, en unités du dessin. */
+const MAX_COORDONNEE = 10_000_000
+/** Hauteur d'une baie, en unités : même plafond que pour la baie elle-même. */
+const MAX_U = 60
+
+function tropVolumineux(quoi: string, nombre: number, maximum: number): Error {
+  return new Error('Schéma trop volumineux : ' + nombre + ' ' + quoi + ', le maximum est ' + maximum + '.')
+}
+
 function str(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined
+  if (typeof value !== 'string' || value.trim() === '') return undefined
+  return value.length > MAX_TEXTE ? value.slice(0, MAX_TEXTE) : value
+}
+
+/** Nombre fini ramené dans un intervalle ; `undefined` si ce n'en est pas un. */
+function borne(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : undefined
+}
+
+/** Le même, arrondi à l'entier. */
+function entier(value: unknown, min: number, max: number): number | undefined {
+  const lu = borne(value, min, max)
+  return lu === undefined ? undefined : Math.round(lu)
+}
+
+/** Coordonnée du plan. */
+function coordonnee(value: unknown): number | undefined {
+  return borne(value, -MAX_COORDONNEE, MAX_COORDONNEE)
 }
 
 const SHAPES = ['auto', 'orthogonal', 'straight', 'curved']
@@ -90,13 +135,16 @@ function attach(value: unknown): Attach | undefined {
 
 /** Décalage d'étiquette : deux distances en coordonnées du schéma. */
 function offset(value: unknown): LabelOffset | undefined {
-  if (!isRecord(value) || !Number.isFinite(value.dx) || !Number.isFinite(value.dy)) return undefined
-  return { dx: Number(value.dx), dy: Number(value.dy) }
+  if (!isRecord(value)) return undefined
+  const dx = coordonnee(value.dx)
+  const dy = coordonnee(value.dy)
+  return dx === undefined || dy === undefined ? undefined : { dx, dy }
 }
 
 function roleOf(value: unknown): HaRole | undefined {
   const role = str(value)
-  return role && role in ROLES ? (role as HaRole) : undefined
+  // `in` remonterait le prototype : « constructor » y passerait pour un rôle.
+  return role && possede(ROLES, role) ? (role as HaRole) : undefined
 }
 
 const ANNOTATION_KINDS = ['note', 'zone', 'arrow']
@@ -112,19 +160,20 @@ function couleur(value: unknown): string | undefined {
 function annotations(value: unknown): Annotation[] | undefined {
   if (!Array.isArray(value)) return undefined
   const lues: Annotation[] = []
-  for (const item of value) {
+  for (const item of value.slice(0, MAX_ANNEXES)) {
     if (!isRecord(item)) continue
     const kind = str(item.kind)
     if (!kind || !ANNOTATION_KINDS.includes(kind)) continue
-    const nombre = (v: unknown, defaut: number) => (Number.isFinite(v) ? Number(v) : defaut)
+    const nombre = (v: unknown, defaut: number) => coordonnee(v) ?? defaut
     lues.push({
       id: str(item.id) ?? uid('a'),
       kind: kind as AnnotationKind,
       text: str(item.text)?.slice(0, 2000),
+      // Une taille négative ou nulle ne se dessine pas ; une taille démesurée non plus.
       x: nombre(item.x, 0),
       y: nombre(item.y, 0),
-      w: nombre(item.w, 200),
-      h: nombre(item.h, 80),
+      w: Math.max(-100_000, Math.min(100_000, nombre(item.w, 200))),
+      h: Math.max(-100_000, Math.min(100_000, nombre(item.h, 80))),
       color: couleur(item.color),
     })
   }
@@ -135,7 +184,7 @@ function annotations(value: unknown): Annotation[] | undefined {
 function flows(value: unknown): FlowDef[] | undefined {
   if (!Array.isArray(value)) return undefined
   const lus: FlowDef[] = []
-  for (const item of value) {
+  for (const item of value.slice(0, MAX_ANNEXES)) {
     if (!isRecord(item)) continue
     const from = str(item.from)
     const to = str(item.to)
@@ -185,6 +234,10 @@ export function parseDiagram(raw: unknown): Diagram {
   if (!isRecord(source)) throw new Error("Fichier illisible : ce n'est pas un schéma NetSchema.")
 
   const rawNodes = Array.isArray(source.nodes) ? source.nodes : []
+  if (rawNodes.length > MAX_NOEUDS) throw tropVolumineux('équipements', rawNodes.length, MAX_NOEUDS)
+  if (Array.isArray(source.links) && source.links.length > MAX_LIAISONS) {
+    throw tropVolumineux('liaisons', source.links.length, MAX_LIAISONS)
+  }
   const nodes: NetNode[] = []
   const seen = new Set<string>()
   for (const item of rawNodes) {
@@ -218,14 +271,14 @@ export function parseDiagram(raw: unknown): Diagram {
       status: STATUSES.includes(String(item.status)) ? (item.status as AssetStatus) : undefined,
       owner: str(item.owner),
       rack: str(item.rack),
-      rackUnit: Number.isFinite(item.rackUnit) ? Number(item.rackUnit) : undefined,
-      heightU: Number.isFinite(item.heightU) ? Math.max(1, Number(item.heightU)) : undefined,
-      powerW: Number.isFinite(item.powerW) ? Number(item.powerW) : undefined,
+      rackUnit: entier(item.rackUnit, 1, MAX_U),
+      heightU: entier(item.heightU, 1, MAX_U),
+      powerW: borne(item.powerW, 0, 1_000_000),
       notes: str(item.notes),
-      x: Number.isFinite(item.x) ? Number(item.x) : 0,
-      y: Number.isFinite(item.y) ? Number(item.y) : 0,
+      x: coordonnee(item.x) ?? 0,
+      y: coordonnee(item.y) ?? 0,
       pinned: item.pinned === true,
-      rank: typeof item.rank === 'number' ? item.rank : null,
+      rank: entier(item.rank, 0, 8) ?? null,
     })
   }
 
@@ -245,7 +298,7 @@ export function parseDiagram(raw: unknown): Diagram {
       id: str(item.id) ?? uid('l'),
       from,
       to,
-      kind: kind && kind in LINKS ? (kind as LinkKind) : 'ethernet',
+      kind: kind && possede(LINKS, kind) ? (kind as LinkKind) : 'ethernet',
       label: str(item.label),
       speed: str(item.speed),
       redundant: item.redundant === true,
@@ -253,8 +306,9 @@ export function parseDiagram(raw: unknown): Diagram {
       layers: layers && layers.length > 0 ? layers : undefined,
       waypoints: Array.isArray(item.waypoints)
         ? item.waypoints
+            .slice(0, MAX_POINTS)
             .filter((point): point is { x: number; y: number } => isRecord(point) && Number.isFinite(point.x) && Number.isFinite(point.y))
-            .map((point) => ({ x: Number(point.x), y: Number(point.y) }))
+            .map((point) => ({ x: coordonnee(point.x) ?? 0, y: coordonnee(point.y) ?? 0 }))
         : undefined,
       shape: SHAPES.includes(String(item.shape)) ? (item.shape as LinkShape) : undefined,
       anchorA: ANCHORS.includes(String(item.anchorA)) ? (item.anchorA as AnchorSide) : undefined,
@@ -271,11 +325,11 @@ export function parseDiagram(raw: unknown): Diagram {
       nativeVlan: str(item.nativeVlan),
       lag: str(item.lag),
       lacp: modeLacp(item.lacp),
-      lagShift: Number.isFinite(item.lagShift) ? Number(item.lagShift) : undefined,
+      lagShift: coordonnee(item.lagShift),
       lagOffset: offset(item.lagOffset),
       lagHidden: item.lagHidden === true ? true : undefined,
       stp: stpRole(item.stp),
-      mtu: Number.isFinite(item.mtu) ? Number(item.mtu) : undefined,
+      mtu: entier(item.mtu, 0, 65_535),
       // Configuration propre à chaque extrémité (ce qui diffère d'un équipement à l'autre).
       modeA: portMode(item.modeA),
       modeB: portMode(item.modeB),
@@ -298,7 +352,7 @@ export function parseDiagram(raw: unknown): Diagram {
   const rawVlans = Array.isArray(source.vlans) ? source.vlans : []
   const vlans: VlanDef[] = []
   const seenVlans = new Set<string>()
-  for (const item of rawVlans) {
+  for (const item of rawVlans.slice(0, MAX_ANNEXES)) {
     if (!isRecord(item)) continue
     const id = str(item.id) ?? (Number.isFinite(item.id) ? String(item.id) : undefined)
     if (!id || seenVlans.has(id)) continue
@@ -308,7 +362,8 @@ export function parseDiagram(raw: unknown): Diagram {
       name: str(item.name),
       subnet: str(item.subnet),
       gateway: str(item.gateway),
-      color: str(item.color),
+      // Une couleur est une couleur : rien d'autre ne doit pouvoir atteindre le dessin.
+      color: couleur(item.color),
       notes: str(item.notes),
       usage: USAGES_VLAN_VALIDES.has(String(item.usage)) ? (item.usage as UsageVlan) : undefined,
     })
@@ -317,7 +372,7 @@ export function parseDiagram(raw: unknown): Diagram {
   const rawRacks = Array.isArray(source.racks) ? source.racks : []
   const racks: RackDef[] = []
   const seenRacks = new Set<string>()
-  for (const item of rawRacks) {
+  for (const item of rawRacks.slice(0, MAX_ANNEXES)) {
     if (!isRecord(item)) continue
     const id = str(item.id)
     if (!id || seenRacks.has(id)) continue
@@ -413,6 +468,7 @@ export function parseClasseur(raw: unknown): Classeur {
     return { title: page.title, pages: [{ ...page, pageName: page.pageName ?? 'Schéma' }], activePage: 0 }
   }
 
+  if (brutes.length > MAX_PAGES) throw tropVolumineux('pages', brutes.length, MAX_PAGES)
   const pages = brutes.map((page, index) => {
     const lue = parseDiagram(page)
     return { ...lue, pageName: lue.pageName ?? `Schéma ${index + 1}` }

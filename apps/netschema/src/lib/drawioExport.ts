@@ -20,12 +20,36 @@ import {
 } from './vlanUsage'
 import { NODE_H, NODE_W, type Diagram, type NetLink } from '../types'
 
+/**
+ * Valeur d'attribut XML.
+ *
+ * Les libellés partent en texte brut : aucun style ne déclare `html=1`. Avec ce drapeau,
+ * draw.io interprète le libellé comme du HTML une fois le XML décodé — un nom d'équipement
+ * saisi par quelqu'un d'autre devenait alors une balise chez le destinataire (image distante
+ * qui signale l'ouverture, lien trompeur). En texte brut, un chevron reste un chevron.
+ *
+ * Les caractères de contrôle que XML 1.0 interdit sont retirés, et le saut de ligne est écrit
+ * en référence numérique : dans un attribut, un saut de ligne littéral serait lu comme une
+ * espace.
+ */
 function echapper(valeur: string): string {
-  return valeur
+  const lisible = [...valeur]
+    .filter((caractere) => {
+      const code = caractere.charCodeAt(0)
+      return code > 31 || code === 9 || code === 10 || code === 13
+    })
+    .join('')
+  return lisible
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/\r?\n/g, '&#10;')
+}
+
+/** Couleur reprise dans un style : hexadécimale, ou la couleur par défaut. */
+function teinte(valeur: string | undefined, defaut: string): string {
+  return valeur && /^#[0-9a-fA-F]{3,8}$/.test(valeur) ? valeur : defaut
 }
 
 /**
@@ -40,7 +64,6 @@ function styleLien(link: NetLink, interco: MarqueInterconnexion = 'aucune'): str
   const morceaux = [
     'edgeStyle=orthogonalEdgeStyle',
     'rounded=1',
-    'html=1',
     'jettySize=auto',
     'orthogonalLoop=1',
     `strokeColor=${interco === 'totale' ? COULEUR_INTERCONNEXION : (meta?.color ?? '#475569')}`,
@@ -66,12 +89,11 @@ function pageXml(diagram: Diagram, nom: string): string {
     const meta = deviceMeta(node.kind)
     const lignes = [node.name, meta.label, node.ip ?? '', node.vlan ? `VLAN ${node.vlan}` : '']
       .filter(Boolean)
-      .join('&#10;')
+      .join('\n')
     const style = [
       'rounded=1',
       'whiteSpace=wrap',
-      'html=1',
-      'arcSize=12',
+        'arcSize=12',
       `fillColor=${meta.fill}`,
       `strokeColor=${meta.accent}`,
       'strokeWidth=2',
@@ -99,7 +121,7 @@ function pageXml(diagram: Diagram, nom: string): string {
   // Annotations : une note devient une boîte de texte, un cadre un rectangle en pointillés.
   for (const annotation of diagram.annotations ?? []) {
     if (annotation.kind === 'arrow') {
-      const style = `endArrow=block;html=1;strokeColor=${annotation.color ?? '#dc2626'};strokeWidth=2`
+      const style = `endArrow=block;strokeColor=${teinte(annotation.color, '#dc2626')};strokeWidth=2`
       cellules.push(
         `<mxCell id="${echapper(annotation.id)}" value="${echapper(annotation.text ?? '')}" style="${style}" edge="1" parent="1">` +
           `<mxGeometry relative="1" as="geometry">` +
@@ -113,11 +135,10 @@ function pageXml(diagram: Diagram, nom: string): string {
     const style = [
       'rounded=1',
       'whiteSpace=wrap',
-      'html=1',
-      'align=left',
+        'align=left',
       'verticalAlign=top',
       'spacing=8',
-      `strokeColor=${annotation.color ?? (note ? '#f59e0b' : '#7c3aed')}`,
+      `strokeColor=${teinte(annotation.color, note ? '#f59e0b' : '#7c3aed')}`,
       note ? 'fillColor=#fffbeb' : 'fillColor=none;dashed=1',
     ].join(';')
     cellules.push(

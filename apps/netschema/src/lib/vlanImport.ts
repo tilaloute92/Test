@@ -1,3 +1,4 @@
+import { celluleCsv, lireCelluleCsv } from './csv'
 import { normalizeHeader, splitCsvLine } from './inventory'
 import type { UsageVlan, VlanDef } from '../types'
 
@@ -70,7 +71,7 @@ export function numeroVlan(valeur: string): string | null {
 
 /** Nettoie une cellule : espaces, guillemets, et les tirets qui veulent dire « rien ». */
 function cellule(valeur: string | undefined): string {
-  const propre = (valeur ?? '').trim().replace(/^"(.*)"$/s, '$1').trim()
+  const propre = lireCelluleCsv((valeur ?? '').trim().replace(/^"(.*)"$/s, '$1').replace(/""/g, '"').trim())
   return /^(-+|—|n\/a|na|none|aucun)$/i.test(propre) ? '' : propre
 }
 
@@ -118,7 +119,7 @@ function lireSortieCommutateur(lignes: string[]): VlanDef[] | null {
       un plan d'adressage.
     */
     const trouve = ligne.match(
-      /^\s*(\d{1,4})\s{1,}(\S[^|\t]*?)\s*(?:\|\s*)?\s{0,}(active|act\/unsup|suspended|actif|suspendu|enabled|disabled|up|down|port-based|protocol-based|static|dynamic)\b/i,
+      /^\s*(\d{1,4})\s+(\S[^|\t]*?)\s*(?:\|\s*)?(active|act\/unsup|suspended|actif|suspendu|enabled|disabled|up|down|port-based|protocol-based|static|dynamic)\b/i,
     )
     if (!trouve) continue
     const id = numeroVlan(trouve[1])
@@ -146,6 +147,8 @@ export function analyserVlans(texte: string): ImportVlans {
   const lignes = texte
     .split(/\r?\n/)
     .map((ligne) => ligne.replace(/^﻿/, ''))
+    // Une ligne démesurée n'est pas une ligne de tableau : on ne la soumet à aucun motif.
+    .filter((ligne) => ligne.length <= 2000)
     .filter((ligne) => ligne.trim() !== '' && !/^\s*[-+=_]{3,}\s*$/.test(ligne) && !/^\s*#/.test(ligne))
   if (lignes.length === 0) return { vlans: [], format: '—', avertissements: ['Rien à lire.'] }
 
@@ -208,6 +211,10 @@ export function analyserVlans(texte: string): ImportVlans {
         const usage = lireUsage(valeur)
         if (usage) vlan.usage = usage
         else avertissements.push(`Usage « ${valeur} » non reconnu : le VLAN sera classé d'après le schéma.`)
+      } else if (champ === 'color') {
+        // Une couleur finit dans le dessin : seule la notation hexadécimale est reprise.
+        if (/^#[0-9a-fA-F]{3,8}$/.test(valeur)) vlan.color = valeur
+        else avertissements.push('Couleur « ' + valeur.slice(0, 30) + ' » ignorée : utilisez la notation #rrggbb.')
       } else vlan[champ] = valeur
     }
     if (!vlan.id) {
@@ -252,10 +259,8 @@ function fusionner(vlans: VlanDef[], avertissements: string[]): VlanDef[] {
 /** Le plan d'adressage en CSV, pour le relire dans un tableur ou le réimporter tel quel. */
 export function vlansVersCsv(vlans: VlanDef[]): string {
   const entete = ['VLAN', 'Nom', 'Sous-réseau', 'Passerelle', 'Usage', 'Commentaire']
-  const echapper = (valeur: string | undefined) => {
-    const texte = valeur ?? ''
-    return /[";\r\n]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte
-  }
+  // Protégé contre l'interprétation en formule par le tableur (voir `csv.ts`).
+  const echapper = celluleCsv
   const lignes = [...vlans]
     .sort((a, b) => Number(a.id) - Number(b.id))
     .map((vlan) =>

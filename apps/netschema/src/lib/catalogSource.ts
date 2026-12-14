@@ -1,6 +1,7 @@
 import { registerPack, registeredPacks, removePack } from './catalog'
 import { BUILTIN_CATALOG_VERSION, BUILTIN_PACKS, type CatalogPack, type DeviceDef } from './catalogData'
 import { hasIcon } from './icons'
+import { adresseDeLot } from './tables'
 import type { HardwareModel } from './vendors'
 
 const SOURCE_KEY = 'netschema:catalog-source'
@@ -187,19 +188,32 @@ function messageSourceDistante(url: string, error: unknown): string {
   )
 }
 
+/** Bornes d'une source de catalogue : au-delà, c'est une erreur ou une malveillance. */
+const MAX_LOTS = 200
+const MAX_OCTETS_LOT = 5_000_000
+
+async function lireJson(response: Response, nom: string): Promise<unknown> {
+  const annonce = Number(response.headers.get('content-length') ?? 0)
+  if (annonce > MAX_OCTETS_LOT) throw new Error(`${nom} : fichier trop volumineux`)
+  const texte = await response.text()
+  if (texte.length > MAX_OCTETS_LOT) throw new Error(`${nom} : fichier trop volumineux`)
+  return JSON.parse(texte) as unknown
+}
+
 async function fetchPacks(baseUrl: string): Promise<CatalogPack[]> {
   const base = baseUrl.replace(/\/+$/, '')
   const response = await fetch(`${base}/index.json`, { cache: 'no-cache' })
   if (!response.ok) throw new Error(`index.json : ${response.status}`)
-  const index: unknown = await response.json()
-  const files = isRecord(index) && Array.isArray(index.packs) ? index.packs : []
+  const index = await lireJson(response, 'index.json')
+  const files = isRecord(index) && Array.isArray(index.packs) ? index.packs.slice(0, MAX_LOTS) : []
   const packs: CatalogPack[] = []
   for (const file of files) {
     if (typeof file !== 'string') continue
-    const url = /^https?:/i.test(file) ? file : `${base}/${file}`
+    const url = adresseDeLot(base, file, window.location.href)
+    if (!url) throw new Error(`${file.slice(0, 80)} : lot hors de la source, ignoré`)
     const packResponse = await fetch(url, { cache: 'no-cache' })
-    if (!packResponse.ok) throw new Error(`${file} : ${packResponse.status}`)
-    packs.push(parsePack(await packResponse.json()))
+    if (!packResponse.ok) throw new Error(`${file.slice(0, 80)} : ${packResponse.status}`)
+    packs.push(parsePack(await lireJson(packResponse, file.slice(0, 80))))
   }
   return packs
 }

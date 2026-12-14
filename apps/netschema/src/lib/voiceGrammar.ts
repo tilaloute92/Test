@@ -127,8 +127,13 @@ function corrigerReconnaissance(texte: string): string {
  * Nettoie une phrase dictée : hésitations, politesse, verbe ramené à l'impératif, mots mal
  * entendus. La casse et les noms sont conservés — seul ce qui n'est pas la commande part.
  */
+/** Longueur au-delà de laquelle une phrase dictée ou tapée est coupée. */
+const MAX_PHRASE = 2000
+
 export function nettoyerPhrase(phrase: string): string {
-  let texte = phrase.replace(/\s+/g, ' ').trim()
+  // Une commande tient en une phrase. Borner ici protège tous les motifs qui suivent, dont
+  // certains relisent la fin du texte à chaque virgule.
+  let texte = phrase.slice(0, MAX_PHRASE).replace(/\s+/g, ' ').trim()
 
   // Hésitations et politesse s'empilent (« euh, alors, tu peux… ») : on épluche jusqu'au bout.
   for (let tour = 0; tour < 6; tour += 1) {

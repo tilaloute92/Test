@@ -1633,12 +1633,18 @@ export function estEcho(transcript: string, maintenant = Date.now()): boolean {
  * l'application n'écoute pas.
  */
 export function versionParlee(message: string): string {
+  // Borné : ce qui se dit tient en quelques phrases, et un message démesuré n'a pas à être
+  // analysé en entier pour être coupé ensuite à 240 caractères.
   const texte = message
+    .slice(0, 4000)
     // « 1 liaison(s) posée(s) » se dit au singulier ; au-delà, au pluriel.
     .replace(/(?<![\d.,])\b1\s+(?:[^\s.,:;]+\((?:s|es|e)\)\s*)+/g, (un) => un.replace(/\((?:s|es|e)\)/g, ''))
     .replace(/\((s|e|es)\)/g, (_, lettres: string) => (lettres === 's' || lettres === 'es' ? lettres : ''))
     // Une énumération de quatre éléments ou plus, après un deux-points.
-    .replace(/\s*:\s*[^.:]+(?:,\s*[^.:,]+){3,}(?=\.|$)/g, '')
+    // Chaque élément commence par autre chose qu'une espace ou une virgule : le texte ne se
+    // découpe alors que d'une seule façon. Sans cela il s'en trouvait un nombre exponentiel,
+    // et une énumération de trente éléments figeait l'onglet une minute.
+    .replace(/\s*:\s*[^.:,\s][^.:,]*(?:,\s*[^.:,\s][^.:,]*){3,}(?=\.|$)/g, '')
     .replace(/[«»]/g, '')
     .replace(/→/g, 'vers')
     .replace(/↔/g, 'et')

@@ -3,6 +3,7 @@ import { uid } from './ids'
 import { suggestLinkKind } from './linkRules'
 import { trouverMecanisme } from './haTech'
 import { analyserVlans } from './vlanImport'
+import { possede, table } from './tables'
 import type { Diagram, HaRole, LinkKind, NetLink, NetNode, VlanDef } from '../types'
 
 export interface ImportResult {
@@ -16,7 +17,7 @@ export interface ImportResult {
   warnings: string[]
 }
 
-const ROLE_WORDS: Record<string, HaRole> = {
+const ROLE_WORDS: Record<string, HaRole> = table({
   actif: 'active',
   active: 'active',
   maitre: 'active',
@@ -29,9 +30,9 @@ const ROLE_WORDS: Record<string, HaRole> = {
   temoin: 'witness',
   quorum: 'witness',
   witness: 'witness',
-}
+})
 
-const LINK_WORDS: Record<string, LinkKind> = {
+const LINK_WORDS: Record<string, LinkKind> = table({
   cuivre: 'ethernet',
   ethernet: 'ethernet',
   rj45: 'ethernet',
@@ -63,9 +64,9 @@ const LINK_WORDS: Record<string, LinkKind> = {
   power: 'power',
   elec: 'power',
   alim: 'power',
-}
+})
 
-const STP_WORDS: Record<string, 'root' | 'designated' | 'alternate' | 'blocking' | 'edge'> = {
+const STP_WORDS: Record<string, 'root' | 'designated' | 'alternate' | 'blocking' | 'edge'> = table({
   root: 'root',
   racine: 'root',
   designated: 'designated',
@@ -75,9 +76,9 @@ const STP_WORDS: Record<string, 'root' | 'designated' | 'alternate' | 'blocking'
   blocking: 'blocking',
   bloquant: 'blocking',
   edge: 'edge',
-}
+})
 
-const ROUTING_WORDS: Record<string, 'static' | 'ospf' | 'bgp' | 'eigrp' | 'is-is' | 'rip'> = {
+const ROUTING_WORDS: Record<string, 'static' | 'ospf' | 'bgp' | 'eigrp' | 'is-is' | 'rip'> = table({
   static: 'static',
   statique: 'static',
   ospf: 'ospf',
@@ -86,7 +87,7 @@ const ROUTING_WORDS: Record<string, 'static' | 'ospf' | 'bgp' | 'eigrp' | 'is-is
   isis: 'is-is',
   'is-is': 'is-is',
   rip: 'rip',
-}
+})
 
 const NAME_HINTS: { pattern: RegExp; kind: string }[] = [
   { pattern: /^(olt|gpon)/i, kind: 'olt' },
@@ -150,6 +151,9 @@ function resolveKind(raw: string | undefined, name: string): { kind: string; gue
  * s'il est absent, il est deviné d'après le nom. Un équipement cité dans une liaison sans
  * avoir été déclaré est créé automatiquement.
  */
+/** Longueur au-delà de laquelle une ligne collée n'est plus analysée. */
+const MAX_LIGNE = 2000
+
 export function parseQuickImport(text: string, existing?: Diagram): ImportResult {
   const warnings: string[] = []
   const nodes: NetNode[] = []
@@ -193,6 +197,12 @@ export function parseQuickImport(text: string, existing?: Diagram): ImportResult
     const line = rawLine.trim()
     if (!line || line.startsWith('#') || line.startsWith('//')) continue
     const where = `ligne ${index + 1}`
+    // Aucune ligne d'inventaire n'approche cette longueur ; au-delà, c'est autre chose qu'une
+    // liste, et l'analyser coûterait un temps qui croît comme le carré de sa taille.
+    if (line.length > MAX_LIGNE) {
+      warnings.push(`${where} : ligne trop longue (${line.length} caractères), ignorée.`)
+      continue
+    }
 
     /*
       Plan d'adressage dans le même collage : « vlan 20 ; Bureautique ; 10.10.20.0/24 ;
@@ -261,8 +271,9 @@ export function parseQuickImport(text: string, existing?: Diagram): ImportResult
           redundant = true
           if (token === 'secours' || token === 'backup') continue
         }
+        // Tables sans prototype et clés propres : « constructor » n'est pas un type de liaison.
         if (!kind && token in LINK_WORDS) kind = LINK_WORDS[token]
-        else if (token in LINKS) kind = token as LinkKind
+        else if (possede(LINKS, token)) kind = token as LinkKind
         else labelWords.push(word)
       }
       const resolvedKind = kind ?? suggestLinkKind(from, to)

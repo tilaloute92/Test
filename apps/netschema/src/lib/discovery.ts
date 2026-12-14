@@ -151,7 +151,7 @@ class NodeBuilder {
 
 /** Nom de l'équipement interrogé, deviné depuis l'invite (« SW-CORE-01#show lldp… »). */
 function localNameFrom(text: string): string | undefined {
-  const match = text.match(/^\s*([\w.-]+)\s*[#>]\s*(?:sh|show)\b/im)
+  const match = text.match(/^[ \t]*([\w.-]+)[ \t]*[#>][ \t]*(?:sh|show)\b/im)
   return match?.[1]
 }
 
@@ -182,7 +182,7 @@ export function parseLldp(text: string, fallbackLocalName?: string): DiscoveryRe
 
   const field = (block: string, ...names: string[]): string | undefined => {
     for (const name of names) {
-      const match = block.match(new RegExp(`^\\s*${name}\\s*:\\s*(.+)$`, 'im'))
+      const match = block.match(new RegExp(`^[ \\t]*${name}[ \\t]*:[ \\t]*(.+)$`, 'im'))
       if (match) return match[1].trim().replace(/,$/, '')
     }
     return undefined
@@ -356,7 +356,20 @@ export function parseNms(text: string): DiscoveryResult {
 }
 
 /** Analyse un relevé en détectant son format. */
-export function parseDiscovery(text: string, options: { localName?: string } = {}): DiscoveryResult {
+export function parseDiscovery(brut: string, options: { localName?: string } = {}): DiscoveryResult {
+  // Un relevé de plusieurs mégaoctets n'est pas un relevé : on n'en lit que le début, et on le dit.
+  const text = brut.length > MAX_RELEVE ? brut.slice(0, MAX_RELEVE) : brut
+  const resultat = analyserReleve(text, options)
+  if (brut.length > MAX_RELEVE) {
+    resultat.warnings.unshift('Relevé trop volumineux : seuls les ' + MAX_RELEVE / 1_000_000 + ' premiers mégaoctets ont été lus.')
+  }
+  return resultat
+}
+
+/** Taille au-delà de laquelle un relevé collé est coupé. */
+const MAX_RELEVE = 4_000_000
+
+function analyserReleve(text: string, options: { localName?: string }): DiscoveryResult {
   const format = detectFormat(text)
   switch (format) {
     case 'lldp':

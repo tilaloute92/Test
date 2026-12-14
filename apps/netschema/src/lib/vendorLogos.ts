@@ -51,6 +51,20 @@ async function enDonnees(url: string): Promise<string | null> {
  *
  * Son absence est le cas normal : l'application se rabat alors sur ses monogrammes.
  */
+/** Nombre de logos qu'un manifeste peut déclarer. */
+const MAX_LOGOS = 300
+
+/**
+ * Nom de fichier accepté dans le manifeste : une image, dans le dossier des logos.
+ *
+ * Le manifeste est un fichier déposé à côté de l'application. Sans ce contrôle, une entrée
+ * comme « ../api/diagrams » faisait lire n'importe quelle réponse du serveur avec la séance
+ * de l'utilisateur, puis l'embarquait dans tous ses exports sous forme de « logo ».
+ */
+export function fichierDeLogo(nom: string): string | null {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(svg|png|jpe?g|webp|gif)$/i.test(nom) && !nom.includes('..') ? nom : null
+}
+
 export async function chargerLogos(): Promise<number> {
   if (charge) return logos.size
   charge = true
@@ -63,9 +77,12 @@ export async function chargerLogos(): Promise<number> {
       ([nom, fichier]) => typeof nom === 'string' && !nom.startsWith('_') && typeof fichier === 'string',
     ) as [string, string][]
     await Promise.all(
-      entrees.map(async ([nom, fichier]) => {
+      entrees.slice(0, MAX_LOGOS).map(async ([nom, brut]) => {
+        const fichier = fichierDeLogo(brut)
+        if (!fichier) return
         const donnees = await enDonnees(`${BASE}/${fichier}`)
-        if (donnees) logos.set(cle(nom), donnees)
+        // Seule une image devient un logo : toute autre réponse du serveur est écartée.
+        if (donnees?.startsWith('data:image/')) logos.set(cle(nom), donnees)
       }),
     )
   } catch {

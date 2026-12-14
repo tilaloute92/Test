@@ -81,7 +81,12 @@ const ATTRIBUTE_FIELDS: Record<string, keyof NetNode> = {
   description: 'notes',
 }
 
+/** Un schéma draw.io décompressé tient en quelques mégaoctets ; au-delà, on refuse. */
+const MAX_COMPRESSE = 30_000_000
+const MAX_DECOMPRESSE = 60_000_000
+
 async function inflateDiagram(payload: string): Promise<string> {
+  if (payload.length > MAX_COMPRESSE) throw new Error('Ce fichier draw.io est trop volumineux pour être importé.')
   const compact = payload.replace(/\s/g, '')
   const bytes = Uint8Array.from(atob(compact), (char) => char.charCodeAt(0))
   if (typeof DecompressionStream === 'undefined') {
@@ -89,8 +94,22 @@ async function inflateDiagram(payload: string): Promise<string> {
       'Ce schéma est compressé et ce navigateur ne sait pas le décompresser. Dans draw.io : Fichier > Propriétés > décochez « Compressé », puis réenregistrez.',
     )
   }
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
-  return decodeURIComponent(await new Response(stream).text())
+  // Lu par morceaux, avec un plafond : quelques kilo-octets compressés peuvent en cacher des
+  // gigaoctets, et l'onglet tombait avant d'avoir pu dire quoi que ce soit.
+  const lecteur = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
+  const morceaux: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await lecteur.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAX_DECOMPRESSE) {
+      await lecteur.cancel().catch(() => undefined)
+      throw new Error('Ce fichier draw.io est trop volumineux une fois décompressé : il n’a pas été importé.')
+    }
+    morceaux.push(value)
+  }
+  return decodeURIComponent(await new Blob(morceaux as BlobPart[]).text())
 }
 
 interface Cell {

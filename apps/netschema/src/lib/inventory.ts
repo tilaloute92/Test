@@ -1,4 +1,5 @@
 import { deviceMeta } from './catalog'
+import { celluleCsv, lireCelluleCsv } from './csv'
 import { STATUS_COLORS } from './palette'
 import type { AssetStatus, Diagram, NetNode } from '../types'
 
@@ -71,9 +72,8 @@ export const INVENTORY_COLUMNS: InventoryColumn[] = [
   { key: 'notes', label: 'Notes', width: 200, get: (node) => node.notes ?? '', set: (notes) => ({ notes }) },
 ]
 
-function escapeCsv(value: string): string {
-  return /[";\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
-}
+/** Cellule protégée contre l'interprétation en formule par le tableur (voir `csv.ts`). */
+const escapeCsv = celluleCsv
 
 /**
  * Export CSV du parc, séparateur point-virgule et BOM UTF-8 : le fichier s'ouvre
@@ -152,12 +152,12 @@ export function inventoryFromCsv(text: string): CsvImportResult {
   const rows: { name: string; patch: Partial<NetNode> }[] = []
   for (const line of lines.slice(1)) {
     const cells = splitCsvLine(line, separator)
-    const name = cells[nameIndex]?.trim()
+    const name = lireCelluleCsv(cells[nameIndex]?.trim() ?? '')
     if (!name) continue
     const patch: Partial<NetNode> = {}
     for (const [index, column] of columns.entries()) {
       if (!column?.set || index === nameIndex) continue
-      const value = cells[index]?.trim() ?? ''
+      const value = lireCelluleCsv(cells[index]?.trim() ?? '')
       if (value === '') continue
       Object.assign(patch, column.set(value))
     }

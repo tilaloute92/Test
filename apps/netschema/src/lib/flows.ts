@@ -10,6 +10,8 @@
 
 import { cheminsEntre, resoudreExtremite, type ConstatChemin, type RapportChemins } from './paths'
 import { uid } from './ids'
+import { celluleCsv, lireCelluleCsv } from './csv'
+import { possede } from './tables'
 import type { Diagram, FlowAction, FlowDef } from '../types'
 
 export const FLOW_ACTIONS: { value: FlowAction; label: string; couleur: string }[] = [
@@ -141,10 +143,8 @@ const COLONNES = [
   'Commentaire',
 ]
 
-function cellule(valeur: string | undefined): string {
-  const texte = valeur ?? ''
-  return /[";\n]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte
-}
+/** Cellule protégée contre l'interprétation en formule par le tableur (voir `csv.ts`). */
+const cellule = celluleCsv
 
 /**
  * Export CSV de la matrice, séparé par des points-virgules : c'est ce qu'Excel en français
@@ -252,7 +252,7 @@ export function fluxDepuisCsv(texte: string): { flows: FlowDef[]; warnings: stri
   const flows: FlowDef[] = []
   for (let ligne = 1; ligne < lignes.length; ligne += 1) {
     const cellules = decouper(lignes[ligne], separateur)
-    const lire = (position: number) => (position >= 0 ? cellules[position]?.trim() || undefined : undefined)
+    const lire = (position: number) => (position >= 0 ? lireCelluleCsv(cellules[position]?.trim() ?? '') || undefined : undefined)
     const from = lire(colonnes.from)
     const to = lire(colonnes.to)
     if (!from || !to) {
@@ -266,7 +266,7 @@ export function fluxDepuisCsv(texte: string): { flows: FlowDef[]; warnings: stri
       to,
       service: lire(colonnes.service),
       protocol: lire(colonnes.protocol),
-      action: actionLue ? ACTIONS_LUES[actionLue] : undefined,
+      action: actionLue && possede(ACTIONS_LUES, actionLue) ? ACTIONS_LUES[actionLue] : undefined,
       purpose: lire(colonnes.purpose),
       owner: lire(colonnes.owner),
       encryption: lire(colonnes.encryption),

@@ -119,7 +119,10 @@ export function rackOccupancy(diagram: Diagram, rack: RackDef): RackOccupancy {
 
   const byUnit = new Map<number, NetNode[]>()
   for (const slot of slots) {
-    for (let unit = slot.start; unit < slot.start + slot.height; unit += 1) {
+    // Bornée à la baie : ce qui dépasse est déjà signalé hors gabarit, et une hauteur absurde
+    // lue dans un fichier ne doit pas faire tourner cette boucle un milliard de fois.
+    const fin = Math.min(slot.start + slot.height - 1, rack.units)
+    for (let unit = Math.max(1, slot.start); unit <= fin; unit += 1) {
       const bucket = byUnit.get(unit)
       if (bucket) bucket.push(slot.node)
       else byUnit.set(unit, [slot.node])

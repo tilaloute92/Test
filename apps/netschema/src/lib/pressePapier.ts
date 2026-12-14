@@ -1,3 +1,4 @@
+import { parseDiagram } from './storage'
 import type { Annotation, NetLink, NetNode } from '../types'
 
 /**
@@ -44,7 +45,22 @@ export function analyser(texte: string): PressePapier | null {
   try {
     const valeur: unknown = JSON.parse(texte)
     if (!estPressePapier(valeur)) return null
-    return { ...valeur, annotations: valeur.annotations ?? [] }
+    /*
+      Le presse-papiers du système est écrit par n'importe quelle page et n'importe quel
+      programme : ce qu'on y lit passe par le même contrôle qu'un fichier. Sans lui, un bloc
+      collé portait dans le schéma des valeurs que la lecture d'un fichier aurait refusées —
+      rôle inconnu, hauteur démesurée, couleur qui n'en est pas une.
+    */
+    const lu = parseDiagram({ nodes: valeur.nodes, links: valeur.links, annotations: valeur.annotations })
+    return {
+      format: 'netschema/selection',
+      version: 1,
+      origine: typeof valeur.origine === 'string' ? valeur.origine.slice(0, 200) : undefined,
+      coupe: valeur.coupe === true ? true : undefined,
+      nodes: lu.nodes,
+      links: lu.links,
+      annotations: lu.annotations ?? [],
+    }
   } catch {
     return null
   }

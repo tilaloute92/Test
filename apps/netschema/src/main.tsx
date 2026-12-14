@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { GardeFou } from './components/GardeFou'
 import { bootstrapCatalog } from './lib/catalogSource'
 import './index.css'
 
@@ -12,7 +13,9 @@ bootstrapCatalog()
   .finally(() => {
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
-        <App />
+        <GardeFou>
+          <App />
+        </GardeFou>
       </StrictMode>,
     )
   })

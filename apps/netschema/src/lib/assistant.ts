@@ -477,6 +477,9 @@ function lienDeGrappe(kind: string): LinkKind {
   return commutation.includes(kind) ? 'stack' : 'heartbeat'
 }
 
+/** Longueur lue d'une description libre. */
+const MAX_DESCRIPTION = 20_000
+
 /**
  * Transforme une description en plan.
  *
@@ -505,7 +508,8 @@ export function analyserDescription(
   const groupes: Groupe[] = []
   const ignores: string[] = []
 
-  for (const clause of clauses(texte)) {
+  // Une description se dit en quelques phrases : au-delà, c'est un collage par erreur.
+  for (const clause of clauses(texte.slice(0, MAX_DESCRIPTION))) {
     // « …, zone DMZ » n'est pas un équipement : c'est la suite de la proposition précédente,
     // que la virgule a coupée. On la rattache plutôt que d'inventer un équipement.
     const complement = qualificatifSeul(clause)
