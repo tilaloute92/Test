@@ -6,8 +6,7 @@ import { DRAG_MIME } from '../../lib/dnd'
 import { DeviceIcon } from '../../lib/icons'
 import { GRID, useDiagram } from '../../store/useDiagram'
 import type { DeviceKind, LinkKind } from '../../types'
-import { silhouetteDe } from '../../lib/symboles'
-import { Symbole } from '../Symbole'
+import { FigureType } from '../FigureType'
 import { Icone } from './Icone'
 
 /**
@@ -276,10 +275,10 @@ function Tuile({
       title={[type.label, familleVisible ? type.family : null, ...(type.aliases ?? [])].filter(Boolean).join(' · ')}
       className="group flex min-w-0 flex-col items-center gap-1 rounded-lg border border-transparent px-1 pb-1.5 pt-2 text-center transition hover:border-slate-200 hover:bg-slate-50 focus-visible:border-blue-400 focus-visible:outline-none active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-45"
     >
-      {/* La tuile montre ce qui sera posé : la silhouette en symboles, le pictogramme en cartes. */}
+      {/* La tuile montre ce qui sera posé : la figure du type en symboles, le pictogramme en cartes. */}
       {symboles ? (
-        <svg width="45" height="34" viewBox="0 0 64 48" aria-hidden className="shrink-0 transition group-hover:scale-105">
-          <Symbole silhouette={silhouetteDe(type)} icon={type.icon} accent={type.accent} />
+        <svg width="45" height="34" viewBox="0 0 80 60" aria-hidden data-figure className="shrink-0 transition group-hover:scale-105">
+          <FigureType type={type} />
         </svg>
       ) : (
         <span

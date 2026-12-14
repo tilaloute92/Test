@@ -66,7 +66,7 @@ ligne au-dessus et une ligne au-dessous.
   recherche par nom ou par mot-clé (« k8s », « sd-wan », « pare-feu »), les types posés
   récemment en tête ;
   un clic pose l'équipement, un glisser le pose où l'on veut. Les tuiles reprennent
-  l'apparence du plan : pictogrammes en cartes, silhouettes en symboles. *Modèles* : des
+  l'apparence du plan : pictogrammes en cartes, silhouettes — ou vos images — en symboles. *Modèles* : des
   architectures prêtes à adapter. *Légende* : ce que veulent dire les traits des liaisons.
 - **Propriétés** (à droite) — quatre volets. *Sélection* : la fiche de ce qui est sélectionné,
   ouverte d'elle-même quand on clique un équipement, une liaison ou une note. *Schéma* : mise
@@ -555,14 +555,15 @@ modifiables après coup : le mode donne le point de départ, pas une prison. À 
 
 ## Cartes ou symboles
 
-Les équipements se dessinent de deux façons, au choix dans la barre d'outils (**Cartes** /
-**Symboles**) ou dans *Lisibilité → Équipements dessinés en* :
+Les équipements se dessinent de deux façons, au choix dans la barre d'outils (**Symboles** /
+**Cartes**) ou dans *Lisibilité → Équipements dessinés en* :
 
-- **Cartes** — un rectangle par équipement, qui porte dans son cadre le pictogramme, le nom,
-  l'adresse et le modèle. C'est l'apparence d'origine.
 - **Symboles** — une silhouette en volume par type d'équipement, à la manière des gabarits des
   outils de dessin de réseau : le palet d'un routeur, le mur de briques d'un pare-feu, le
-  châssis d'un cœur de réseau, le nuage d'un opérateur. Le nom est écrit dessous.
+  châssis d'un cœur de réseau, le nuage d'un opérateur. Le nom est écrit dessous. **C'est
+  l'apparence d'ouverture**, et celle où un type peut porter votre propre image (voir plus bas).
+- **Cartes** — un rectangle par équipement, qui porte dans son cadre le pictogramme, le nom,
+  l'adresse et le modèle. C'est l'apparence d'origine.
 
 Le placement est le même dans les deux cas : on bascule de l'une à l'autre sans que rien ne
 bouge, et un schéma enregistré se rouvre indifféremment dans les deux. Seul change ce que les
@@ -575,10 +576,64 @@ palet frappé d'une antenne. Un type apporté par un lot ajouté reçoit la silh
 pictogramme, à défaut celle de sa famille. Les silhouettes sont dessinées par l'application :
 les gabarits des éditeurs sont des œuvres protégées, qu'on ne peut pas redistribuer.
 
-Le choix se retient sur le poste. Une adresse peut l'imposer (`?apparence=symboles`), ce qui
-permet d'envoyer un lien qui ouvre directement dans l'apparence voulue. Les exports en image,
-en SVG et en page interactive reprennent le plan tel qu'il est affiché ; les exports draw.io
-et Visio produisent des formes natives de ces outils, indépendamment de ce réglage.
+Le choix se retient sur le poste : qui préfère les cartes les retrouve à chaque ouverture. Une
+adresse peut l'imposer (`?apparence=cartes`, `?apparence=symboles`), ce qui permet d'envoyer un
+lien qui ouvre directement dans l'apparence voulue. Les exports en image, en SVG et en page
+interactive reprennent le plan tel qu'il est affiché ; les exports draw.io et Visio produisent
+des formes natives de ces outils, indépendamment de ce réglage.
+
+### Vos images à la place des silhouettes
+
+En symboles, chaque **type** d'équipement peut porter une image à vous — l'export d'un gabarit
+de votre outil de dessin, un pictogramme maison, une photo du matériel. L'image vaut pour tous
+les équipements de ce type, sur tous les schémas ; les autres types gardent leur silhouette.
+
+Trois façons de la poser :
+
+- **depuis la fiche d'un équipement** — sous *Type d'équipement*, « Choisir une image… ». Le
+  plus direct : on règle le type de l'équipement qu'on a sous les yeux ;
+- **depuis l'onglet Catalogue**, section *Images des types* — on choisit le type dans la liste,
+  ou l'on importe **plusieurs fichiers d'un coup** : chacun va au type dont il porte le nom
+  (`pare-feu.png`, `routeur.svg`, `switch-coeur.png`…), comparé au libellé du type, à son
+  identifiant ou à ses synonymes, sans tenir compte des accents ni de la casse ;
+- **pour tous les postes**, par le dossier `symboles/` de l'installation (ci-dessous).
+
+Formats acceptés : PNG, JPEG, WebP, GIF, BMP et SVG, 8 Mo au plus. L'image est préparée à
+l'arrivée : marges vides rognées, réduction à 320 × 240 points au plus, ré-encodage (ce qui
+retire au passage les métadonnées d'une photo). Un SVG reste vectoriel, cadré sur son dessin ;
+il n'est jamais exécuté — l'application ne l'affiche que comme une image. Un fond transparent
+donne le meilleur rendu. Les liaisons s'arrêtent au bord de l'image, comme à celui d'une
+silhouette.
+
+**Où vivent ces images.** Elles appartiennent au catalogue, pas au schéma :
+
+| Source | Portée | Où |
+| --- | --- | --- |
+| Poste | l'utilisateur qui l'a choisie, sur ce navigateur | stockage local du navigateur |
+| Installation | tous les postes | dossier `symboles/` à côté de l'application |
+
+L'image du poste passe devant celle de l'installation ; la retirer rend la main à celle de
+l'installation, ou à la silhouette. Elles ne voyagent pas dans le fichier du schéma : un
+schéma ouvert ailleurs se dessine avec les images de cet autre poste. En revanche les
+**exports** en SVG, en PNG et en page interactive les embarquent — le fichier produit est
+autonome.
+
+**Les partager.** *Exporter mes images (.json)* produit un lot ; un collègue l'importe par
+*Importer un lot d'images (.json)*. Pour toute l'installation, déposez ce même fichier dans
+`public/symboles/` sous le nom `index.json` — sur un serveur Windows, le dossier est
+`C:\Apps\NetSchema\web\symboles`, et il est conservé d'une mise à jour à l'autre. Le dossier
+accepte aussi des fichiers image déclarés dans une table, comme les logos :
+
+```json
+{ "Pare-feu": "pare-feu.png", "Routeur": "routeur.svg" }
+```
+
+**Limites.** Les images ne s'affichent qu'en symboles ; la légende et les exports draw.io et
+Visio gardent pictogrammes et formes natives. 150 types au plus peuvent porter une image, et
+le stockage local d'un navigateur est borné (quelques mégaoctets) : au-delà d'une cinquantaine
+d'images lourdes sur un poste, préférez le dossier de l'installation. Enfin, l'application ne
+fournit aucune image : les gabarits des éditeurs sont des œuvres protégées, et c'est votre
+droit d'usage qui s'applique à ce que vous déposez.
 
 ## Vues logiques : routage, plan VLAN, domaines de diffusion
 
@@ -1139,7 +1194,8 @@ préférence, PNG accepté, 512 Ko au plus) et déclarez-les dans `public/logos/
 Le nom de gauche est comparé sans accents ni casse ; il peut être celui saisi dans la fiche ou
 le nom canonique de la marque. Sur une installation Windows, le dossier est
 `C:\Apps\NetSchema\web\logos` : déposer un fichier et mettre `index.json` à jour suffit, sans
-réinstaller ni redémarrer le service. Les logos sont **intégrés aux exports** (SVG, PNG, page
+réinstaller ni redémarrer le service, et le dossier est conservé d'une mise à jour à l'autre.
+Les logos sont **intégrés aux exports** (SVG, PNG, page
 interactive) : le fichier produit reste lisible sans accès au serveur. Le dossier livré est
 vide — c'est votre licence d'utilisation qui s'applique, pas celle de l'application.
 
@@ -1741,6 +1797,10 @@ src/
   lib/drawioExport.ts   export vers draw.io / diagrams.net
   lib/vendorMarks.ts    monogrammes des constructeurs (dessinés, pas des logos déposés)
   lib/vendorLogos.ts    logos officiels déposés par l'installation (public/logos)
+  lib/empreinte.ts      apparence du plan (symboles ou cartes) : ce que les liaisons viennent toucher
+  lib/symboles.ts       silhouettes des types d'équipement, dessinées par l'application
+  lib/imagesTypes.ts    images personnalisées des types : contrôle, registre poste / installation, lots
+  lib/preparerImage.ts  préparation d'une image choisie (rognage, réduction) et dossier public/symboles
   lib/patterns.ts       bibliothèque de modèles d'architectures redondées
   lib/routing.ts        tracé des liaisons : automatique, points de passage, accroches libres, courbes
   lib/crossings.ts      croisements à enjamber (ponts) et détection des superpositions

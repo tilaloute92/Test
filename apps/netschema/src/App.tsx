@@ -24,6 +24,8 @@ import { LoginView } from './components/LoginView'
 import { ProjectsDialog } from './components/ProjectsDialog'
 import { UsersDialog } from './components/UsersDialog'
 import { chargerLogos } from './lib/vendorLogos'
+import { chargerImagesInstallation } from './lib/preparerImage'
+import { allDevices } from './lib/catalog'
 import { GRID, useDiagram } from './store/useDiagram'
 import { canEdit, useSession } from './store/useSession'
 
@@ -73,6 +75,10 @@ export default function App() {
     void useSession.getState().start()
     // Logos constructeurs déposés par l'installation : absents, on garde les monogrammes.
     void chargerLogos().then((nombre) => {
+      if (nombre > 0) useDiagram.getState().bumpCatalog()
+    })
+    // Images des types déposées par l'installation : absentes, on garde les silhouettes.
+    void chargerImagesInstallation(allDevices).then((nombre) => {
       if (nombre > 0) useDiagram.getState().bumpCatalog()
     })
   }, [])
@@ -331,6 +337,8 @@ export default function App() {
 
   const message = toast && (
     <div
+      // Annoncé par les lecteurs d'écran : c'est souvent la seule réponse à un geste.
+      role="status"
       className={`pointer-events-none fixed left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg ${
         // Dans la nouvelle interface, le bas du plan porte le dock : le message passe au-dessus.
         interfaceUi === 'nouvelle' && appView === 'diagram' ? 'bottom-28' : 'bottom-6'

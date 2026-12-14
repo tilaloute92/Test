@@ -1,0 +1,46 @@
+Images des types d'équipement
+=============================
+
+En apparence « Symboles », l'application dessine une silhouette par type d'équipement : le
+palet d'un routeur, le mur de briques d'un pare-feu… Elle n'embarque pas les gabarits des
+éditeurs de logiciels de dessin : ce sont des œuvres protégées, dont le droit d'usage
+appartient à celui qui exploite les schémas, pas à l'outil qui les dessine.
+
+Ce dossier sert à remplacer ces silhouettes par vos images — exports de vos gabarits,
+pictogrammes maison, photos du matériel — pour TOUS les postes qui ouvrent l'application.
+(Chaque utilisateur peut aussi choisir ses propres images dans l'application : fiche d'un
+équipement, ou onglet Catalogue. Elles restent alors sur son poste.)
+
+Deux façons de remplir ce dossier
+---------------------------------
+
+A. Déposer un lot préparé dans l'application
+
+   1. Sur un poste, choisissez les images dans l'application (onglet Catalogue → Images des
+      types), puis « Exporter mes images (.json) ».
+   2. Déposez ici le fichier obtenu, sous le nom index.json (à la place de celui-ci).
+
+B. Déposer des fichiers image et les déclarer
+
+   1. Déposez les fichiers dans ce dossier : PNG, JPEG, WebP, GIF ou SVG, 2 Mo au plus par
+      fichier. Un fond transparent donne le meilleur rendu ; les marges vides sont rognées
+      et l'image réduite automatiquement.
+   2. Déclarez-les dans index.json, en associant un type au nom du fichier :
+
+      {
+        "Pare-feu": "pare-feu.png",
+        "Routeur": "routeur.svg",
+        "switch-access": "commutateur-acces.png"
+      }
+
+      Le nom de gauche est le libellé du type tel que le montre la bibliothèque, son
+      identifiant, ou un de ses synonymes — comparé sans tenir compte des accents, des
+      espaces ni de la casse. Un nom qui ne désigne aucun type est ignoré.
+
+Dans les deux cas, rechargez l'application : les équipements de ces types portent désormais
+votre image, les autres gardent leur silhouette. Sur une installation Windows, ce dossier
+est C:\Apps\NetSchema\web\symboles ; il est conservé lors des mises à jour.
+
+Les images sont intégrées aux exports (SVG, PNG, page interactive) : le fichier produit
+reste lisible sans accès au serveur. Les exports draw.io et Visio produisent les formes
+natives de ces outils.

@@ -473,7 +473,7 @@ deux onduleurs`}</pre>
             {[
               {
                 title: 'Architecture',
-                text: 'Qui parle à qui. Boîtes colorées par type, cadres de sites et de zones bien marqués, liaisons épaisses portant leur débit — ni adressage, ni ports, ni numéros de série.',
+                text: 'Qui parle à qui. Équipements colorés par type, cadres de sites et de zones bien marqués, liaisons épaisses portant leur débit — ni adressage, ni ports, ni numéros de série.',
               },
               {
                 title: 'Technique',
@@ -503,6 +503,58 @@ deux onduleurs`}</pre>
             L'export <b>HTML</b> embarque les vues de votre choix dans un seul fichier : on
             passe de l'une à l'autre sans NetSchema, chez le destinataire.
           </Note>
+        </>
+      ),
+    },
+    {
+      id: 'apparence',
+      title: 'Symboles, cartes et vos propres images',
+      keywords:
+        'apparence symbole symboles silhouette carte cartes rectangle icone icones image images photo pictogramme gabarit visio stencil personnaliser personnalisee type png svg jpeg lot dossier installation',
+      body: (
+        <>
+          <P>
+            Les équipements se dessinent en <b>symboles</b> — une silhouette par type, le nom
+            dessous — ou en <b>cartes</b>, le rectangle qui porte pictogramme, nom et adresse
+            dans son cadre. Le plan s'ouvre en symboles ; le choix se fait dans la barre
+            d'outils et se retient sur le poste. Rien ne bouge en passant de l'un à l'autre.
+          </P>
+          <P>
+            En symboles, chaque <b>type</b> d'équipement peut porter <b>votre image</b> à la
+            place de la silhouette : l'export d'un gabarit de votre outil de dessin, un
+            pictogramme maison, une photo du matériel. Elle vaut pour tous les équipements de
+            ce type, sur tous vos schémas.
+          </P>
+          <List
+            items={[
+              <>
+                <b>Depuis la fiche d'un équipement</b> : sous <i>Type d'équipement</i>,
+                « Choisir une image… ».
+              </>,
+              <>
+                <b>Depuis le catalogue</b>, section <i>Images des types</i> : un type choisi
+                dans la liste, ou plusieurs fichiers d'un coup — chacun va au type dont il porte
+                le nom (<code>pare-feu.png</code>, <code>routeur.svg</code>).
+              </>,
+              <>
+                <b>Pour tous les postes</b> : « Exporter mes images (.json) », puis déposer ce
+                fichier dans le dossier <code>symboles/</code> de l'installation, sous le nom{' '}
+                <code>index.json</code>.
+              </>,
+            ]}
+          />
+          <Note>
+            PNG, JPEG, WebP, GIF, BMP ou SVG, 8 Mo au plus. L'image est rognée et réduite à
+            l'arrivée ; un fond transparent donne le meilleur rendu. Vos images restent sur ce
+            poste — elles ne voyagent pas dans le fichier du schéma — mais elles sont intégrées
+            aux exports SVG, PNG et page HTML. L'application ne fournit aucune image : n'utilisez
+            que celles auxquelles vous avez droit.
+          </Note>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Btn onClick={() => openIn('diagram', () => setPanel('catalog'))}>
+              Ouvrir les images des types
+            </Btn>
+          </div>
         </>
       ),
     },

@@ -1,0 +1,4 @@
+{
+  "_commentaire": "Associez ici un type d'équipement à un fichier de ce dossier, par exemple \"Pare-feu\": \"pare-feu.png\". Voir LISEZ-MOI.txt. Le dossier livré est vide : l'application dessine alors ses propres silhouettes.",
+  "_exemple_a_activer": "exemple-pare-feu.svg"
+}

@@ -46,7 +46,7 @@ import { inventoryFromCsv } from '../lib/inventory'
 import { deduceVlans } from '../lib/osi'
 import { analyserVlans } from '../lib/vlanImport'
 import { NODE_H, NODE_W } from '../types'
-import { lireApparence, reglerApparence, type Apparence } from '../lib/empreinte'
+import { APPARENCE_PAR_DEFAUT, lireApparence, reglerApparence, type Apparence } from '../lib/empreinte'
 import { modeDefinition } from '../lib/viewModes'
 import { projectionLogique, VUES_LOGIQUES, type VueLogique } from '../lib/vlanViews'
 import { firstFreeUnit, heightOf, rackOccupancy } from '../lib/racks'
@@ -196,17 +196,17 @@ const CLE_APPARENCE = 'netschema:apparence'
 
 /**
  * L'apparence des équipements à l'ouverture : ce que dit l'adresse (`?apparence=symboles`),
- * sinon le dernier choix, sinon le réglage de construction, sinon les cartes. Le tracé des liaisons en dépend : on le règle
- * donc ici, avant le premier calcul.
+ * sinon le dernier choix, sinon le réglage de construction, sinon les symboles. Le tracé des
+ * liaisons en dépend : on le règle donc ici, avant le premier calcul.
  */
 function apparenceInitiale(): Apparence {
-  let choix: Apparence = 'cartes'
+  let choix: Apparence = APPARENCE_PAR_DEFAUT
   try {
     const adresse = typeof location !== 'undefined' ? lireApparence(new URLSearchParams(location.search).get('apparence')) : null
     const memoire = typeof localStorage !== 'undefined' ? lireApparence(localStorage.getItem(CLE_APPARENCE)) : null
-    choix = adresse ?? memoire ?? lireApparence(import.meta.env?.VITE_APPARENCE) ?? 'cartes'
+    choix = adresse ?? memoire ?? lireApparence(import.meta.env?.VITE_APPARENCE) ?? APPARENCE_PAR_DEFAUT
   } catch {
-    // Adresse ou stockage illisibles : les cartes.
+    // Adresse ou stockage illisibles : l'apparence par défaut.
   }
   reglerApparence(choix)
   return choix

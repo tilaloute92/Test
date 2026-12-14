@@ -1,4 +1,4 @@
-import { boiteAccroche } from '../lib/empreinte'
+import type { Prolongement } from '../lib/empreinte'
 import { LINKS } from '../lib/catalog'
 import { pathFrom, type LinkGeometry, type Point } from '../lib/routing'
 import type { Crossing } from '../lib/crossings'
@@ -44,8 +44,11 @@ interface Props {
   interco?: MarqueInterconnexion
   /** Les poignées de tracé ne sont proposées que sur le schéma réel, pas sur une vue dérivée. */
   editable?: boolean
-  /** Équipements en symboles : la liaison se prolonge sous la silhouette (voir `raccords`). */
-  prolonge?: boolean
+  /**
+   * Équipements en symboles : de combien la liaison se prolonge à chaque bout, au-delà du
+   * cadre d'accroche (voir `raccords`). Absent, elle s'arrête au cadre.
+   */
+  prolonge?: { debut: Prolongement; fin: Prolongement }
   /** Étiquettes déplaçables : faux si elles sont verrouillées ou le schéma en lecture seule. */
   labelsEditable?: boolean
   style: ModeStyle
@@ -57,25 +60,25 @@ interface Props {
 }
 
 /**
- * Prolongements d'une liaison sous les deux silhouettes qu'elle relie.
+ * Prolongements d'une liaison jusqu'aux deux figures qu'elle relie.
  *
  * Une liaison s'arrête au cadre de l'équipement. Une carte remplit son cadre ; une silhouette
  * non — un nuage, un bouclier laissent les coins vides, et le trait finirait dans le blanc à
- * quelques pixels de la forme. On le prolonge donc jusqu'à l'axe du cadre : la silhouette,
- * opaque et dessinée par-dessus, le coupe exactement à son contour.
+ * quelques pixels de la forme. On le prolonge donc : sous une silhouette jusqu'à l'axe du
+ * cadre, vers une image jusqu'à son bord seulement (voir `retraitsImage`).
  */
-function raccords(points: { x: number; y: number }[]): string {
+function raccords(points: { x: number; y: number }[], debut: Prolongement, fin: Prolongement): string {
   if (points.length < 2) return ''
-  const { w, h } = boiteAccroche()
-  const bout = (p: { x: number; y: number }, voisin: { x: number; y: number }) => {
+  const bout = (p: { x: number; y: number }, voisin: { x: number; y: number }, prolongement: Prolongement) => {
     const dx = p.x - voisin.x
     const dy = p.y - voisin.y
     const norme = Math.hypot(dx, dy)
     if (norme < 0.5) return ''
-    const longueur = Math.abs(dy) >= Math.abs(dx) ? h / 2 : w / 2
+    const longueur = Math.abs(dy) >= Math.abs(dx) ? prolongement.vertical : prolongement.horizontal
+    if (longueur < 0.5) return ''
     return `M${p.x} ${p.y}L${(p.x + (dx / norme) * longueur).toFixed(1)} ${(p.y + (dy / norme) * longueur).toFixed(1)}`
   }
-  return bout(points[0], points[1]) + bout(points[points.length - 1], points[points.length - 2])
+  return bout(points[0], points[1], debut) + bout(points[points.length - 1], points[points.length - 2], fin)
 }
 
 export function LinkShape({
@@ -118,7 +121,7 @@ export function LinkShape({
       />
       {prolonge && (
         <path
-          d={raccords(points)}
+          d={raccords(points, prolonge.debut, prolonge.fin)}
           fill="none"
           stroke={interco === 'totale' ? COULEUR_INTERCONNEXION : color}
           strokeWidth={width}

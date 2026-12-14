@@ -286,12 +286,12 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
         ))}
       </div>
 
-      {/* Apparence des équipements : le même plan, en cartes ou en symboles. */}
+      {/* Apparence des équipements : le même plan, en symboles ou en cartes. */}
       <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Apparence des équipements">
         {(
           [
+            ['symboles', 'Symboles', 'Équipements en symboles : une silhouette ou votre image par type, le nom dessous'],
             ['cartes', 'Cartes', 'Équipements en cartes : nom et détails dans un cadre'],
-            ['symboles', 'Symboles', 'Équipements en symboles : une silhouette par type, le nom dessous'],
           ] as const
         ).map(([valeur, libelle, aide]) => (
           <button

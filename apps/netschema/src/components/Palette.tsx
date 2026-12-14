@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { deviceMeta, familyGroups, LINKS, searchDevices, type DeviceMeta } from '../lib/catalog'
 import { DRAG_MIME } from '../lib/dnd'
 import { DeviceIcon } from '../lib/icons'
+import { FigureType } from './FigureType'
 import { GRID, useDiagram } from '../store/useDiagram'
 import type { DeviceKind, LinkKind } from '../types'
 
@@ -158,6 +159,7 @@ function DeviceButton({
 }) {
   const meta = deviceMeta(device.id)
   const locked = useDiagram((s) => s.diagram.locked === true || s.viewMode === 'logique')
+  const symboles = useDiagram((s) => s.apparence === 'symboles')
   return (
     <button
       type="button"
@@ -175,14 +177,21 @@ function DeviceButton({
       }
       className="flex items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left text-[13px] text-slate-700 transition hover:border-slate-200 hover:bg-slate-50 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent"
     >
-      <span
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        style={{ backgroundColor: meta.fill, border: `1px solid ${meta.accent}33` }}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24">
-          <DeviceIcon icon={meta.icon} color={meta.accent} />
+      {/* La ligne montre ce qui sera posé : la figure du type en symboles, le pictogramme en cartes. */}
+      {symboles ? (
+        <svg width="28" height="21" viewBox="0 0 80 60" aria-hidden data-figure className="shrink-0">
+          <FigureType type={meta} />
         </svg>
-      </span>
+      ) : (
+        <span
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
+          style={{ backgroundColor: meta.fill, border: `1px solid ${meta.accent}33` }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24">
+            <DeviceIcon icon={meta.icon} color={meta.accent} />
+          </svg>
+        </span>
+      )}
       <span className="min-w-0">
         <span className="block truncate">{device.label}</span>
         {showFamily && <span className="block truncate text-[10px] text-slate-500">{device.family}</span>}

@@ -72,7 +72,7 @@ export const VIEW_MODES: ModeDefinition[] = [
   {
     id: 'architecture',
     label: 'Architecture',
-    hint: 'Lecture d’ensemble : qui parle à qui. Boîtes colorées par type, groupes marqués, liaisons épaisses annotées du débit — ni adressage, ni ports.',
+    hint: 'Lecture d’ensemble : qui parle à qui. Équipements colorés par type, groupes marqués, liaisons épaisses annotées du débit — ni adressage, ni ports.',
     display: {
       showIp: true,
       showVlans: true,

@@ -16,6 +16,7 @@ import {
 import { downloadBlob } from '../lib/exportImage'
 import { DeviceIcon, iconIds } from '../lib/icons'
 import { useDiagram } from '../store/useDiagram'
+import { ImagesTypesSection } from './ImagesTypes'
 
 const LAYER_OPTIONS = Object.entries(LAYER_LABELS).map(([rank, label]) => ({
   value: rank,
@@ -123,6 +124,9 @@ export function CatalogPanel() {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* En tête d'onglet : c'est le réglage qu'on vient chercher ici le plus souvent. */}
+      <ImagesTypesSection />
+
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Catalogue</h2>
         <p className="pt-1 text-[12px] text-slate-600">

@@ -1,12 +1,11 @@
 import { deviceMeta, ROLES } from '../lib/catalog'
 import { groupSummary } from '../lib/derive'
-import { SYMBOLE_ECHELLE, SYMBOLE_H, SYMBOLE_W } from '../lib/empreinte'
-import { silhouetteDe } from '../lib/symboles'
+import { SYMBOLE_H, SYMBOLE_W } from '../lib/empreinte'
 import { textesNoeud, tronquer } from '../lib/textesNoeud'
 import { logoDe } from '../lib/vendorLogos'
 import { vendorMark } from '../lib/vendorMarks'
+import { FigureType } from './FigureType'
 import type { PropsNoeud } from './NodeShape'
-import { Symbole } from './Symbole'
 
 const DEMI_L = SYMBOLE_W / 2
 const DEMI_H = SYMBOLE_H / 2
@@ -47,7 +46,8 @@ function Libelle({
 }
 
 /**
- * Un équipement dessiné en symbole : la silhouette au centre, le nom dessous.
+ * Un équipement dessiné en symbole : la figure de son type au centre — silhouette de
+ * l'application ou image choisie pour ce type —, le nom dessous.
  *
  * Le repère est le centre de l'équipement — c'est aussi le centre du cadre que touchent les
  * liaisons (voir `empreinte.ts`). Ce qui déborde sous le cadre (nom, adresse) est du texte,
@@ -68,7 +68,6 @@ export function NodeSymbole({
 }: PropsNoeud) {
   const meta = deviceMeta(node.kind)
   const group = node.group
-  const silhouette = silhouetteDe(meta)
   const { details, context } = textesNoeud(node, style, showIp, showVlans)
   const role = node.role && node.role !== 'standalone' ? ROLES[node.role] : undefined
   const marque = group ? null : vendorMark(node.vendor, node.model)
@@ -124,20 +123,20 @@ export function NodeSymbole({
         <rect x={-DEMI_L - 4} y={-DEMI_H - 4} width={SYMBOLE_W + 8} height={SYMBOLE_H + 8} rx={9} fill="#dc2626" fillOpacity={0.07} stroke="#dc2626" strokeWidth={1.8} />
       )}
 
-      {/* Bloc replié : la même silhouette, empilée, dit qu'il en contient plusieurs. */}
+      {/* Bloc replié : la même figure, empilée, dit qu'il en contient plusieurs. */}
       {group && (
         <>
-          <g transform={`translate(${-DEMI_L + 10}, ${-DEMI_H - 8}) scale(${SYMBOLE_ECHELLE})`} opacity={0.3}>
-            <Symbole silhouette={silhouette} icon={meta.icon} accent={meta.accent} />
+          <g transform={`translate(${-DEMI_L + 10}, ${-DEMI_H - 8})`} opacity={0.3}>
+            <FigureType type={meta} />
           </g>
-          <g transform={`translate(${-DEMI_L + 5}, ${-DEMI_H - 4}) scale(${SYMBOLE_ECHELLE})`} opacity={0.55}>
-            <Symbole silhouette={silhouette} icon={meta.icon} accent={meta.accent} />
+          <g transform={`translate(${-DEMI_L + 5}, ${-DEMI_H - 4})`} opacity={0.55}>
+            <FigureType type={meta} />
           </g>
         </>
       )}
 
-      <g transform={`translate(${-DEMI_L}, ${-DEMI_H}) scale(${SYMBOLE_ECHELLE})`}>
-        <Symbole silhouette={silhouette} icon={meta.icon} accent={meta.accent} />
+      <g transform={`translate(${-DEMI_L}, ${-DEMI_H})`}>
+        <FigureType type={meta} />
       </g>
 
       {lignes.map((ligne, index) => (

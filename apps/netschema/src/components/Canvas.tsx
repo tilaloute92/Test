@@ -50,8 +50,18 @@ import { assignLanes, corridorOf, spreadAnchors, type SpreadResult } from '../li
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
-import { boiteAccroche } from '../lib/empreinte'
+import { boiteAccroche, prolongementSilhouette, type Prolongement } from '../lib/empreinte'
+import { imageDuType, retraitsImage } from '../lib/imagesTypes'
 import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type NetLink, type UsageVlan } from '../types'
+
+/**
+ * De combien prolonger une liaison au bout qui touche un équipement de ce type : jusqu'au bord
+ * de son image s'il en a une, sous sa silhouette sinon.
+ */
+function prolongementVers(type: string | undefined): Prolongement {
+  const image = type ? imageDuType(type) : null
+  return image ? retraitsImage(image, boiteAccroche()) : prolongementSilhouette()
+}
 
 interface DragState {
   pointerId: number
@@ -1870,7 +1880,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   link={link}
                   geometry={geometry}
                   selected={selectedLinks.includes(link.id)}
-                  prolonge={apparence === 'symboles'}
+                  prolonge={apparence === 'symboles' ? { debut: prolongementVers(nodeById.get(link.from)?.kind), fin: prolongementVers(nodeById.get(link.to)?.kind) } : undefined}
                   labels={labels.get(link.id) ?? []}
                   hops={crossings.get(link.id) ?? []}
                   color={linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color}
@@ -2224,7 +2234,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       </>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bands, bounds, cadresCouches, clusterVips, clusters, connectFrom, crossings, detail, diagram, direction, display, eteints, familles, flagged, geometries, impact, labels, labelsLocked, linkOffsets, linkStyle, locked, nodeById, osi, ovales, projecteurLiens, rails, realIds, selectedAnnotations, selectedLinks, selectedNodes, showInterco, showIp, showLags, showLegend, showSpeeds, showVlans, sites, source, style, usagesAffiches, zones, beginEndpointDragStable, beginLabelDragStable, beginLagDragStable, beginLayerDragStable, beginWaypointDragStable, onAnnotationHandleDownStable, onAnnotationPointerDownStable, onLinkHoverStable, onLinkPointerDownStable, onNodeHoverStable, onNodePointerDownStable, ouvrirEditionStable, ouvrirEditionAnnotationStable, removeWaypointStable, isRealLinkStable],
+    [apparence, bands, bounds, cadresCouches, catalogRevision, clusterVips, clusters, connectFrom, crossings, detail, diagram, direction, display, eteints, familles, flagged, geometries, impact, labels, labelsLocked, linkOffsets, linkStyle, locked, nodeById, osi, ovales, projecteurLiens, rails, realIds, selectedAnnotations, selectedLinks, selectedNodes, showInterco, showIp, showLags, showLegend, showSpeeds, showVlans, sites, source, style, usagesAffiches, zones, beginEndpointDragStable, beginLabelDragStable, beginLagDragStable, beginLayerDragStable, beginWaypointDragStable, onAnnotationHandleDownStable, onAnnotationPointerDownStable, onLinkHoverStable, onLinkPointerDownStable, onNodeHoverStable, onNodePointerDownStable, ouvrirEditionStable, ouvrirEditionAnnotationStable, removeWaypointStable, isRealLinkStable],
   )
 
 

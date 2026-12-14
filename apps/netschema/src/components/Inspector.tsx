@@ -3,6 +3,7 @@ import { Btn, Checkbox, Field, Select, Slider, TextInput } from './ui'
 import { CatalogPanel } from './CatalogPanel'
 import { ModelPicker } from './ModelPicker'
 import { HaPanel } from './HaPanel'
+import { ImageDuTypeField } from './ImagesTypes'
 import { ImpactPanel } from './ImpactPanel'
 import { VlanPanel } from './VlanPanel'
 import { ANNOTATION_COLORS, annotationColors } from '../lib/annotations'
@@ -396,6 +397,7 @@ export function NodeForm({ node }: { node: NetNode }) {
       <Field label="Type d'équipement">
         <Select value={node.kind} onChange={(kind) => set({ kind })} options={deviceOptions()} />
       </Field>
+      <ImageDuTypeField kind={node.kind} />
       <div className="grid grid-cols-2 gap-2">
         <Field label="Adresse IP">
           <TextInput value={node.ip ?? ''} onChange={(ip) => set({ ip })} placeholder="10.0.0.1" />
@@ -1248,8 +1250,8 @@ export function ReadabilityForm({ nu = false }: { nu?: boolean } = {}) {
             value={apparence}
             onChange={(value) => setApparence(value === 'symboles' ? 'symboles' : 'cartes')}
             options={[
+              { value: 'symboles', label: 'Symboles — silhouette ou image, nom dessous' },
               { value: 'cartes', label: 'Cartes — nom et détails dans un cadre' },
-              { value: 'symboles', label: 'Symboles — silhouette, nom dessous' },
             ]}
           />
         </Field>

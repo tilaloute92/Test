@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" role="img" aria-label="Exemple d'image pour le type Pare-feu">
+  <!-- Fichier d'exemple, dessiné pour NetSchema : remplacez-le par votre propre image. -->
+  <rect x="6" y="14" width="84" height="48" rx="6" fill="#b91c1c"/>
+  <rect x="6" y="14" width="84" height="12" rx="6" fill="#ef4444"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round">
+    <path d="M6 30h84M6 46h84"/>
+    <path d="M34 30v16M62 30v16M20 46v16M48 46v16M76 46v16M20 14v16M48 14v16M76 14v16"/>
+  </g>
+  <path d="M48 4c6 8 12 12 12 20a12 12 0 0 1-24 0c0-5 3-8 5-11 1 4 3 6 5 6 1-5 0-10 2-15z" fill="#f59e0b" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+</svg>
