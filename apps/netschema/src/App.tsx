@@ -9,6 +9,10 @@ import { pointeurCourant } from './lib/pointeur'
 import { QuickImportDialog } from './components/QuickImportDialog'
 import { RepriseDialog } from './components/RepriseDialog'
 import { ExportHtmlDialog } from './components/ExportHtmlDialog'
+import { Accueil } from './components/refonte/Accueil'
+import { Coque } from './components/refonte/Coque'
+import { Dock } from './components/refonte/Dock'
+import { FicheEquipement } from './components/refonte/FicheEquipement'
 import { Inspector } from './components/Inspector'
 import { PageTabs } from './components/PageTabs'
 import { Palette } from './components/Palette'
@@ -53,6 +57,7 @@ export default function App() {
   const svgRef = useRef<SVGSVGElement>(null)
   const toast = useDiagram((s) => s.toast)
   const appView = useDiagram((s) => s.appView)
+  const interfaceUi = useDiagram((s) => s.interfaceUi)
   const paletteOpen = useDiagram((s) => s.paletteOpen)
   const inspectorOpen = useDiagram((s) => s.inspectorOpen)
   const sessionReady = useSession((s) => s.ready)
@@ -116,6 +121,12 @@ export default function App() {
       }
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       const store = useDiagram.getState()
+      // « / » : chercher, depuis n'importe quel module de la nouvelle interface.
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && store.interfaceUi === 'nouvelle') {
+        event.preventDefault()
+        store.setCommandOpen(true)
+        return
+      }
       // Les raccourcis d'édition ne valent que dans le module schéma.
       if (store.appView !== 'diagram' && event.key !== 'Escape') return
 
@@ -237,6 +248,7 @@ export default function App() {
         store.setImportOpen(false)
         store.fermerReprise()
         store.setExportHtmlOuvert(false)
+        store.fermerFiche()
         store.setAssistantOpen(false)
         store.setDuplicateOpen(false)
         store.setMode('select')
@@ -268,9 +280,8 @@ export default function App() {
 
   if (sessionMode === 'server' && !user) return <LoginView />
 
-  return (
-    <div className="flex h-screen w-screen flex-col bg-slate-100 text-slate-900">
-      <AppTabs />
+  const dialogues = (
+    <>
       <ProjectsDialog />
       <UsersDialog />
       <CommandPalette svgRef={svgRef} />
@@ -280,43 +291,89 @@ export default function App() {
       <AssistantPanel />
       <DuplicateDialog />
       <VoicePanel />
+    </>
+  )
 
-      {appView === 'diagram' && (
+  const plan = (
+    <div className="flex min-h-0 flex-1">
+      {paletteOpen && <Palette />}
+      {/* Bandeau replié : une languette le ramène, sans avoir à retrouver le bouton. */}
+      {!paletteOpen && (
+        <Languette cote="gauche" onClick={() => useDiagram.getState().setPanelOpen('palette', true)} />
+      )}
+      <main className="min-w-0 flex-1">
+        <Canvas svgRef={svgRef} />
+      </main>
+      {!inspectorOpen && (
+        <Languette cote="droite" onClick={() => useDiagram.getState().setPanelOpen('inspecteur', true)} />
+      )}
+      {inspectorOpen && <Inspector />}
+    </div>
+  )
+
+  const modules = (
+    <Suspense fallback={<ModuleEnChargement />}>
+      {appView === 'inventory' && <InventoryView />}
+      {appView === 'racks' && <RackView />}
+      {appView === 'flows' && <FlowsView />}
+      {appView === 'discovery' && <DiscoveryView />}
+      {appView === 'dossier' && <DossierView />}
+      {appView === 'guide' && <GuideView />}
+    </Suspense>
+  )
+
+  const message = toast && (
+    <div
+      className={`pointer-events-none fixed left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg ${
+        // Dans la nouvelle interface, le bas du plan porte le dock : le message passe au-dessus.
+        interfaceUi === 'nouvelle' && appView === 'diagram' ? 'bottom-28' : 'bottom-6'
+      }`}
+    >
+      {toast}
+    </div>
+  )
+
+  /*
+    Nouvelle interface, à l'essai. Les modules sont les mêmes ; seuls changent ce qui les
+    entoure — navigation latérale, accueil — et la place des outils de dessin, descendus dans
+    un dock. L'interface classique reste telle quelle en dessous.
+  */
+  if (interfaceUi === 'nouvelle') {
+    return (
+      <Coque>
+        {dialogues}
+        {appView === 'home' && <Accueil />}
+        {appView === 'diagram' && (
+          <>
+            <Toolbar svgRef={svgRef} compact />
+            {plan}
+            <Dock />
+            <PageTabs />
+          </>
+        )}
+        {appView !== 'diagram' && appView !== 'home' && modules}
+        <FicheEquipement />
+        {message}
+      </Coque>
+    )
+  }
+
+  // L'accueil n'existe que dans la nouvelle interface : ici, il vaut le schéma.
+  const schema = appView === 'diagram' || appView === 'home'
+  return (
+    <div className="flex h-screen w-screen flex-col bg-slate-100 text-slate-900">
+      <AppTabs />
+      {dialogues}
+
+      {schema && (
         <>
           <Toolbar svgRef={svgRef} />
-          <div className="flex min-h-0 flex-1">
-            {paletteOpen && <Palette />}
-            {/* Bandeau replié : une languette le ramène, sans avoir à retrouver le bouton. */}
-            {!paletteOpen && (
-              <Languette cote="gauche" onClick={() => useDiagram.getState().setPanelOpen('palette', true)} />
-            )}
-            <main className="min-w-0 flex-1">
-              <Canvas svgRef={svgRef} />
-            </main>
-            {!inspectorOpen && (
-              <Languette cote="droite" onClick={() => useDiagram.getState().setPanelOpen('inspecteur', true)} />
-            )}
-            {inspectorOpen && <Inspector />}
-          </div>
+          {plan}
           <PageTabs />
         </>
       )}
-      {appView !== 'diagram' && (
-        <Suspense fallback={<ModuleEnChargement />}>
-          {appView === 'inventory' && <InventoryView />}
-          {appView === 'racks' && <RackView />}
-          {appView === 'flows' && <FlowsView />}
-          {appView === 'discovery' && <DiscoveryView />}
-          {appView === 'dossier' && <DossierView />}
-          {appView === 'guide' && <GuideView />}
-        </Suspense>
-      )}
-
-      {toast && (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
-          {toast}
-        </div>
-      )}
+      {!schema && modules}
+      {message}
     </div>
   )
 }

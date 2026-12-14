@@ -12,7 +12,12 @@ import { useAudit } from '../store/useAudit'
 /** Tableau vide partagé : une constante, pour que le sélecteur rende toujours la même valeur. */
 const SANS_VLAN: VlanDef[] = []
 
-export function Toolbar({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | null> }) {
+/**
+ * `compact` : la nouvelle interface a déplacé les outils de dessin dans le dock du bas et la
+ * recherche dans la barre du haut. La barre ne garde alors que ce qui règle la lecture du
+ * schéma et le document — une ligne au lieu de deux.
+ */
+export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<SVGSVGElement | null>; compact?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const title = useDiagram((s) => s.diagram.title)
   const mode = useDiagram((s) => s.mode)
@@ -84,103 +89,126 @@ export function Toolbar({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nu
   }
 
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
-      <div className="flex items-center gap-2 pr-2">
-        <span className="rounded-md bg-slate-900 px-2 py-1 text-[11px] font-bold tracking-wide text-white">
-          NETSCHEMA
-        </span>
-        <input
-          value={title}
-          onChange={(event) => store().setTitle(event.target.value)}
-          className="w-56 rounded-lg border border-transparent px-2 py-1 text-[15px] font-semibold text-slate-800 outline-none hover:border-slate-200 focus:border-blue-500"
-        />
-      </div>
+    <header
+      className={`flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 ${
+        // En compact, des groupes entiers disparaissent : deux séparateurs voisins n'en font qu'un.
+        compact ? '[&>.sep+.sep]:hidden [&>.sep:first-child]:hidden' : ''
+      }`}
+    >
+      {!compact && (
+        <>
+          <div className="flex items-center gap-2 pr-2">
+            {!compact && (
+              <span className="rounded-md bg-slate-900 px-2 py-1 text-[11px] font-bold tracking-wide text-white">
+                NETSCHEMA
+              </span>
+            )}
+            <input
+              value={title}
+              onChange={(event) => store().setTitle(event.target.value)}
+              className="w-56 rounded-lg border border-transparent px-2 py-1 text-[15px] font-semibold text-slate-800 outline-none hover:border-slate-200 focus:border-blue-500"
+            />
+          </div>
 
-      <Separator />
+          <Separator />
+        </>
+      )}
 
       <Btn onClick={() => store().undo()} disabled={!canUndo} title="Annuler (Ctrl+Z)">↶</Btn>
       <Btn onClick={() => store().redo()} disabled={!canRedo} title="Rétablir (Ctrl+Maj+Z)">↷</Btn>
 
       <Separator />
 
-      <button
-        type="button"
-        onClick={() => store().setCommandOpen(true)}
-        title="Palette de commandes (Ctrl+K)"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-500 transition hover:bg-slate-50"
-      >
-        Rechercher
-        <kbd className="rounded border border-slate-200 bg-slate-50 px-1 text-[10px] text-slate-500">Ctrl K</kbd>
-      </button>
+      {!compact && (
+        <>
+          <button
+            type="button"
+            onClick={() => store().setCommandOpen(true)}
+            title="Palette de commandes (Ctrl+K)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-500 transition hover:bg-slate-50"
+          >
+            Rechercher
+            <kbd className="rounded border border-slate-200 bg-slate-50 px-1 text-[10px] text-slate-500">Ctrl K</kbd>
+          </button>
 
-      <Separator />
+          <Separator />
 
-      <Btn
-        variant={mode === 'connect' ? 'active' : 'default'}
-        onClick={() => store().setMode(mode === 'connect' ? 'select' : 'connect')}
-        disabled={locked}
-        title="Relier deux équipements (L)"
-      >
-        Relier
-      </Btn>
-      <Btn
-        onClick={() => {
-          const copies = store().duplicateSelection()
-          store().notify(
-            copies.length > 0
-              ? `${copies.length} copie(s) posée(s) à côté de l’original.`
-              : 'Sélectionnez d’abord ce qu’il faut dupliquer.',
-          )
-        }}
-        disabled={locked || !hasSelection}
-        title="Dupliquer la sélection (Ctrl+D) — Alt + glisser pour dupliquer à la souris"
-      >
-        Dupliquer
-      </Btn>
-      <Btn
-        onClick={() => store().setDuplicateOpen(true)}
-        disabled={locked || !hasSelection}
-        title="Dupliquer en série : plusieurs copies renommées et réadressées (Ctrl+Maj+D)"
-      >
-        En série…
-      </Btn>
-      <Btn variant="danger" onClick={() => store().deleteSelection()} disabled={locked || !hasSelection} title="Supprimer (Suppr)">
-        Supprimer
-      </Btn>
+          <Btn
+            variant={mode === 'connect' ? 'active' : 'default'}
+            onClick={() => store().setMode(mode === 'connect' ? 'select' : 'connect')}
+            disabled={locked}
+            title="Relier deux équipements (L)"
+          >
+            Relier
+          </Btn>
+        </>
+      )}
+      {(!compact || hasSelection) && (
+        <>
+          <Btn
+            onClick={() => {
+              const copies = store().duplicateSelection()
+              store().notify(
+                copies.length > 0
+                  ? `${copies.length} copie(s) posée(s) à côté de l’original.`
+                  : 'Sélectionnez d’abord ce qu’il faut dupliquer.',
+              )
+            }}
+            disabled={locked || !hasSelection}
+            title="Dupliquer la sélection (Ctrl+D) — Alt + glisser pour dupliquer à la souris"
+          >
+            Dupliquer
+          </Btn>
+          <Btn
+            onClick={() => store().setDuplicateOpen(true)}
+            disabled={locked || !hasSelection}
+            title="Dupliquer en série : plusieurs copies renommées et réadressées (Ctrl+Maj+D)"
+          >
+            En série…
+          </Btn>
+          <Btn variant="danger" onClick={() => store().deleteSelection()} disabled={locked || !hasSelection} title="Supprimer (Suppr)">
+            Supprimer
+          </Btn>
+        </>
+      )}
 
-      {/*
-        Annoter : ce qu'un schéma ne peut pas dire avec des boîtes et des traits — une
-        réserve, un périmètre de travaux, un renvoi.
-      */}
-      <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => store().addAnnotation('note')}
-          title="Poser une note sur le plan (double-clic pour en saisir le texte)"
-          className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          ✎ Note
-        </button>
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => store().addAnnotation('zone')}
-          title="Encadrer un périmètre (lot de travaux, phase de migration…)"
-          className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          ▭ Cadre
-        </button>
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => store().addAnnotation('arrow')}
-          title="Poser une flèche de renvoi"
-          className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          ↗ Flèche
-        </button>
-      </div>
+      {!compact && (
+        <>
+          {/*
+            Annoter : ce qu'un schéma ne peut pas dire avec des boîtes et des traits — une
+            réserve, un périmètre de travaux, un renvoi.
+          */}
+          <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => store().addAnnotation('note')}
+              title="Poser une note sur le plan (double-clic pour en saisir le texte)"
+              className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ✎ Note
+            </button>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => store().addAnnotation('zone')}
+              title="Encadrer un périmètre (lot de travaux, phase de migration…)"
+              className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ▭ Cadre
+            </button>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => store().addAnnotation('arrow')}
+              title="Poser une flèche de renvoi"
+              className="rounded-md px-2 py-1 text-[12.5px] font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ↗ Flèche
+            </button>
+          </div>
+        </>
+      )}
 
       <Separator />
 
@@ -203,7 +231,7 @@ export function Toolbar({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nu
           <rect x="4" y="11" width="16" height="10" rx="2" />
           {locked ? <path d="M8 11V7a4 4 0 0 1 8 0v4" /> : <path d="M8 11V7a4 4 0 0 1 7.5-2" />}
         </svg>
-        {locked ? 'Verrouillé' : 'Verrouiller'}
+        {compact ? (locked ? 'Verrouillé' : null) : locked ? 'Verrouillé' : 'Verrouiller'}
       </button>
       <button
         type="button"
@@ -223,51 +251,55 @@ export function Toolbar({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nu
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
           <path d="M4 7h16M4 12h10M4 17h7" strokeLinecap="round" />
         </svg>
-        Étiquettes
+        {!compact && 'Étiquettes'}
       </button>
 
       <Separator />
 
-      <Btn
-        variant="primary"
-        onClick={() => store().applyAutoLayout()}
-        disabled={locked}
-        title="Replacer automatiquement les équipements"
-      >
-        Placement auto
-      </Btn>
-      <Btn onClick={() => store().fitView()} title="Ajuster à la fenêtre">Ajuster</Btn>
+      {!compact && (
+        <>
+          <Btn
+            variant="primary"
+            onClick={() => store().applyAutoLayout()}
+            disabled={locked}
+            title="Replacer automatiquement les équipements"
+          >
+            Placement auto
+          </Btn>
+          <Btn onClick={() => store().fitView()} title="Ajuster à la fenêtre">Ajuster</Btn>
 
-      {/* Bandeaux latéraux : sur un portable, les masquer double la surface de travail. */}
-      <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
-        <button
-          type="button"
-          title={paletteOpen ? 'Masquer la palette (bandeau de gauche)' : 'Afficher la palette'}
-          onClick={() => store().setPanelOpen('palette', !paletteOpen)}
-          className={`rounded-md px-2 py-1 text-[12.5px] font-medium transition ${
-            paletteOpen ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          ▤ Palette
-        </button>
-        <button
-          type="button"
-          title={inspectorOpen ? 'Masquer l’inspecteur (bandeau de droite)' : 'Afficher l’inspecteur'}
-          onClick={() => store().setPanelOpen('inspecteur', !inspectorOpen)}
-          className={`rounded-md px-2 py-1 text-[12.5px] font-medium transition ${
-            inspectorOpen ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Inspecteur ▤
-        </button>
-      </div>
-      <div className="flex items-center gap-1">
-        <Btn variant="ghost" onClick={() => zoomFromCenter(0.85)} title="Dézoomer">−</Btn>
-        <span className="w-11 text-center text-[12px] tabular-nums text-slate-500">
-          {Math.round(zoom * 100)}%
-        </span>
-        <Btn variant="ghost" onClick={() => zoomFromCenter(1.18)} title="Zoomer">+</Btn>
-      </div>
+          {/* Bandeaux latéraux : sur un portable, les masquer double la surface de travail. */}
+          <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
+            <button
+              type="button"
+              title={paletteOpen ? 'Masquer la palette (bandeau de gauche)' : 'Afficher la palette'}
+              onClick={() => store().setPanelOpen('palette', !paletteOpen)}
+              className={`rounded-md px-2 py-1 text-[12.5px] font-medium transition ${
+                paletteOpen ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ▤ Palette
+            </button>
+            <button
+              type="button"
+              title={inspectorOpen ? 'Masquer l’inspecteur (bandeau de droite)' : 'Afficher l’inspecteur'}
+              onClick={() => store().setPanelOpen('inspecteur', !inspectorOpen)}
+              className={`rounded-md px-2 py-1 text-[12.5px] font-medium transition ${
+                inspectorOpen ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Inspecteur ▤
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <Btn variant="ghost" onClick={() => zoomFromCenter(0.85)} title="Dézoomer">−</Btn>
+            <span className="w-11 text-center text-[12px] tabular-nums text-slate-500">
+              {Math.round(zoom * 100)}%
+            </span>
+            <Btn variant="ghost" onClick={() => zoomFromCenter(1.18)} title="Zoomer">+</Btn>
+          </div>
+        </>
+      )}
 
       {/* Mode de visualisation : trois lectures du même schéma. */}
       <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
@@ -365,25 +397,31 @@ export function Toolbar({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nu
         >
           ✦ Assistant
         </Btn>
-        <Btn onClick={() => store().setImportOpen(true)} disabled={locked} title="Importer une liste d'équipements (Ctrl+I)">
-          Import rapide
-        </Btn>
-        <button
-          type="button"
-          onClick={() => store().setPanel('ha')}
-          title="Ouvrir l'analyse de haute disponibilité"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50"
-        >
-          <span
-            className="h-2 w-2 rounded-full"
-            style={{
-              backgroundColor:
-                report.counts.critique > 0 ? '#dc2626' : report.counts.avertissement > 0 ? '#d97706' : '#059669',
-            }}
-          />
-          Haute dispo
-          <span className="tabular-nums text-slate-500">{report.score}</span>
-        </button>
+        {/* En compact, l'import rapide est sur l'accueil et sous Ctrl+I : la ligne tient en une. */}
+        {!compact && (
+          <Btn onClick={() => store().setImportOpen(true)} disabled={locked} title="Importer une liste d'équipements (Ctrl+I)">
+            Import rapide
+          </Btn>
+        )}
+        {/* En compact, la robustesse se lit dans l'onglet HA de l'inspecteur, juste à côté, et sur l'accueil. */}
+        {!compact && (
+          <button
+            type="button"
+            onClick={() => store().setPanel('ha')}
+            title="Ouvrir l'analyse de haute disponibilité"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{
+                backgroundColor:
+                  report.counts.critique > 0 ? '#dc2626' : report.counts.avertissement > 0 ? '#d97706' : '#059669',
+              }}
+            />
+            Haute dispo
+            <span className="tabular-nums text-slate-500">{report.score}</span>
+          </button>
+        )}
 
         <Separator />
 
@@ -496,5 +534,5 @@ function zoomFromCenter(factor: number) {
 }
 
 function Separator() {
-  return <span className="h-6 w-px bg-slate-200" />
+  return <span className="sep h-6 w-px bg-slate-200" />
 }

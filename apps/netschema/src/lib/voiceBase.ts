@@ -133,6 +133,8 @@ export type VoiceIntent =
   | { type: 'reprise'; cible?: string }
   /** Une page neuve faite des équipements sélectionnés, avec les liaisons tracées entre eux. */
   | { type: 'pageDepuisSelection'; name?: string }
+  /** Ouvrir la fiche d'un équipement : tout ce que le document sait de lui, à lire d'un coup. */
+  | { type: 'fiche'; target: string }
   /** Renommer une baie ou changer sa hauteur utile. */
   | { type: 'rackEdit'; rack: string; name?: string; units?: number }
   | { type: 'duplicateSeries' }

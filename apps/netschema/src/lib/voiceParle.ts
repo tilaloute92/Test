@@ -353,6 +353,12 @@ export const REGLES_PARLEES: Rule[] = [
       : null
   },
 
+  // ── Fiche d'un équipement ──────────────────────────────────────────────────
+  (t, raw) => {
+    const fiche = t.match(/^(?:ouvre|affiche|montre|donne)\s+(?:moi\s+)?(?:la\s+)?fiche\s+(?:de\s+|du\s+|d')\s*(.+)$/)
+    return fiche ? { type: 'fiche', target: cleanName(brut(raw, t, fiche[1], true)) } : null
+  },
+
   // ── Repartir de l'inventaire ───────────────────────────────────────────────
   (t, raw) => {
     // « crée une page Agence avec la sélection ».

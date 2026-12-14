@@ -136,6 +136,14 @@ export function AppTabs() {
         </svg>
         Voix
       </button>
+      <button
+        type="button"
+        onClick={() => useDiagram.getState().setInterfaceUi('nouvelle')}
+        title="Essayer la nouvelle interface : navigation latérale, tableau de bord, fiche équipement. Le document est le même, et l’on revient ici d’un clic."
+        className="rounded-md border border-blue-400/50 px-2.5 py-1.5 text-[12px] font-medium text-blue-200 transition hover:bg-blue-500/20"
+      >
+        Nouvelle interface · aperçu
+      </button>
       <ServerBar />
 
       <span className="text-[11px] text-slate-400">

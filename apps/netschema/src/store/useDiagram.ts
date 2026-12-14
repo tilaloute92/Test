@@ -173,6 +173,24 @@ function oublierVoix() {
 }
 export const GRID = 20
 
+const CLE_INTERFACE = 'netschema:interface'
+
+/**
+ * L'interface à l'ouverture : ce que dit l'adresse (`?interface=nouvelle`), sinon le dernier
+ * choix, sinon le réglage de construction, sinon la classique. L'adresse passe d'abord pour
+ * qu'un lien d'essai ouvre toujours sur ce qu'il annonce.
+ */
+function interfaceInitiale(): 'classique' | 'nouvelle' {
+  const lire = (valeur: string | null | undefined) => (valeur === 'nouvelle' || valeur === 'classique' ? valeur : null)
+  try {
+    const adresse = typeof location !== 'undefined' ? lire(new URLSearchParams(location.search).get('interface')) : null
+    const memoire = typeof localStorage !== 'undefined' ? lire(localStorage.getItem(CLE_INTERFACE)) : null
+    return adresse ?? memoire ?? lire(import.meta.env?.VITE_INTERFACE) ?? 'classique'
+  } catch {
+    return 'classique'
+  }
+}
+
 /**
  * Largeur du plan que le panneau vocal recouvre, à gauche, tant qu'il est ouvert.
  *
@@ -186,9 +204,11 @@ export const GRID = 20
  * plan trop étroit pour céder cette bande, on ne réserve rien.
  */
 const DEBORD_PANNEAU_VOCAL = { paletteOuverte: 190, paletteRepliee: 420 }
-function bandeMasquee(etat: { voiceOpen: boolean; paletteOpen: boolean; canvasSize: { width: number } }): number {
+function bandeMasquee(etat: { voiceOpen: boolean; paletteOpen: boolean; canvasSize: { width: number }; interfaceUi?: string }): number {
   if (!etat.voiceOpen) return 0
-  const bande = etat.paletteOpen ? DEBORD_PANNEAU_VOCAL.paletteOuverte : DEBORD_PANNEAU_VOCAL.paletteRepliee
+  // Dans la nouvelle interface, le menu latéral est sous le panneau : il déborde d'autant moins.
+  const menu = etat.interfaceUi === 'nouvelle' ? 208 : 0
+  const bande = Math.max(0, (etat.paletteOpen ? DEBORD_PANNEAU_VOCAL.paletteOuverte : DEBORD_PANNEAU_VOCAL.paletteRepliee) - menu)
   return etat.canvasSize.width - bande >= 600 ? bande : 0
 }
 
@@ -474,6 +494,16 @@ interface DiagramStore {
   setPanelOpen: (panneau: Panneau, ouvert: boolean) => void
   setCommandOpen: (open: boolean) => void
   setImportOpen: (open: boolean) => void
+  /**
+   * Interface affichée. La nouvelle est une proposition à l'essai : la classique reste la
+   * référence tant qu'elle n'est pas validée, et l'on passe de l'une à l'autre sans rien perdre.
+   */
+  interfaceUi: 'classique' | 'nouvelle'
+  setInterfaceUi: (interfaceUi: 'classique' | 'nouvelle') => void
+  /** Fiche d'équipement ouverte (nouvelle interface) : l'équipement, et la page qui le porte. */
+  ficheOuverte: { page: number; id: string } | null
+  ouvrirFiche: (id: string, page?: number) => void
+  fermerFiche: () => void
   /** Dialogue de l'export en page HTML : choix des pages, des vues et des tableaux. */
   exportHtmlOuvert: boolean
   setExportHtmlOuvert: (open: boolean) => void
@@ -667,7 +697,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
   dureeClignotement: lireDureeClignotement(),
   vlanPropagation: true,
   viewMode: 'architecture',
-  appView: 'diagram',
+  appView: interfaceInitiale() === 'nouvelle' ? 'home' : 'diagram',
   mode: 'select',
   panel: 'properties',
   catalogRevision: 0,
@@ -1819,6 +1849,24 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
 
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setImportOpen: (importOpen) => set({ importOpen }),
+
+  interfaceUi: interfaceInitiale(),
+  setInterfaceUi: (interfaceUi) => {
+    try {
+      localStorage.setItem(CLE_INTERFACE, interfaceUi)
+    } catch {
+      // Stockage indisponible : le choix vaut pour la séance.
+    }
+    // L'accueil n'existe que dans la nouvelle interface : en la quittant, on revient au schéma.
+    set((state) => ({
+      interfaceUi,
+      ficheOuverte: null,
+      appView: interfaceUi === 'nouvelle' ? 'home' : state.appView === 'home' ? 'diagram' : state.appView,
+    }))
+  },
+  ficheOuverte: null,
+  ouvrirFiche: (id, page) => set((state) => ({ ficheOuverte: { id, page: page ?? state.activePage } })),
+  fermerFiche: () => set({ ficheOuverte: null }),
 
   exportHtmlOuvert: false,
   setExportHtmlOuvert: (exportHtmlOuvert) => set({ exportHtmlOuvert }),
@@ -3311,6 +3359,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       }
       case 'view': {
         const labels: Record<AppView, string> = {
+          home: 'Accueil',
           diagram: 'Schéma',
           inventory: 'Inventaire',
           racks: 'Baies',
@@ -3318,6 +3367,9 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
           discovery: 'Découverte',
           dossier: 'Dossier',
           guide: 'Guide',
+        }
+        if (intent.view === 'home' && get().interfaceUi !== 'nouvelle') {
+          return { ok: false, message: 'L’accueil fait partie de la nouvelle interface : ouvrez-la par « Nouvelle interface · aperçu ».' }
         }
         get().setAppView(intent.view)
         return { ok: true, message: `${labels[intent.view]} ouvert.` }
@@ -3578,6 +3630,20 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
             fait.liaisons > 0 ? ` et ${fait.liaisons} liaison(s)` : ''
           }.`,
         }
+      }
+
+      case 'fiche': {
+        const node = findNode(intent.target)
+        if (!node) return { ok: false, message: missMessage(intent.target) }
+        if (get().interfaceUi === 'nouvelle') {
+          get().ouvrirFiche(node.id)
+          return { ok: true, message: `Fiche de ${node.name} ouverte.` }
+        }
+        // L'interface classique n'a pas de fiche : l'inspecteur en tient lieu.
+        get().setAppView('diagram')
+        get().setPanelOpen('inspecteur', true)
+        get().focusNode(node.id)
+        return { ok: true, message: `${node.name} sélectionné : ses propriétés sont dans l’inspecteur.` }
       }
 
       case 'flowRemove': {

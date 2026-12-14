@@ -995,6 +995,7 @@ const RULES: Rule[] = [
     baies. La phrase entière doit maintenant être une demande de navigation — un verbe de
     déplacement facultatif, puis le nom de la vue, et rien d'autre.
   */
+  (t) => (vue(t, "accueil|tableau de bord|page d'accueil") ? { type: 'view', view: 'home' } : null),
   (t) => (vue(t, "guide|mode d'emploi|manuel|documentation|notice|tutoriel") ? { type: 'view', view: 'guide' } : null),
   (t) => (vue(t, 'inventaire|parc') ? { type: 'view', view: 'inventory' } : null),
   (t) => (vue(t, 'baies?|racks?|salle serveur|salle machine|salle des machines') ? { type: 'view', view: 'racks' } : null),
@@ -1302,6 +1303,7 @@ export const VOICE_EXAMPLE_GROUPS: { title: string; examples: string[] }[] = [
   {
     title: 'Flux, chemins, panneaux',
     examples: [
+      'Ouvre la fiche de SW-CORE-01',
       'Autorise le flux HTTPS de SRV-APP-01 vers FW-01',
       'Refuse le flux SSH de la zone Bureaux vers la zone Serveurs',
       'Supprime le dernier flux',

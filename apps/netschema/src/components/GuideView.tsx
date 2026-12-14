@@ -162,6 +162,56 @@ export function GuideView() {
       ),
     },
     {
+      id: 'nouvelle-interface',
+      title: 'Nouvelle interface (aperçu)',
+      keywords: 'nouvelle interface refonte apercu accueil tableau de bord fiche equipement dock navigation menu lateral classique essai',
+      body: (
+        <>
+          <P>
+            Une seconde interface est proposée à l'essai. Elle ne change ni le document ni les
+            modules : elle les range autrement. On y entre par <b>Nouvelle interface · aperçu</b>{' '}
+            (en haut de l'écran) et on en sort par <b>← Interface classique</b> (en bas du
+            menu). L'interface classique reste celle par défaut.
+          </P>
+          <List
+            items={[
+              <>
+                <b>Un menu latéral</b> à la place des onglets : voir l'état (Accueil), documenter
+                (Schéma, Inventaire, Baies, Flux), alimenter (Découverte), livrer (Dossier).
+                Il se replie en pictogrammes.
+              </>,
+              <>
+                <b>Un accueil</b> qui sert à deux choses. Créer : une phrase, une architecture
+                type, l'inventaire ou une page vierge. Et voir où en est le document : qualité du
+                dossier, robustesse, garanties, points d'attention classés par gravité, les
+                équipements dont l'arrêt en isolerait d'autres.
+              </>,
+              <>
+                <b>La fiche d'un équipement</b> : un clic sur son nom dans l'accueil ouvre tout
+                ce que le document sait de lui — identité, liaisons vues de son côté, ce que son
+                arrêt couperait, ce que la relecture lui reproche. L'inspecteur sert à modifier ;
+                la fiche sert à lire.
+              </>,
+              <>
+                <b>Un dock en bas du plan</b> : les outils de dessin près de la main, et un champ
+                où taper une demande — « ajoute deux switchs d'accès » — exécutée par le même
+                moteur que la commande vocale.
+              </>,
+              <>
+                <b>La recherche à une touche</b> : <Keys>/</Keys> depuis n'importe quel module.
+              </>,
+              <>À la voix : « ouvre l'accueil », « ouvre la fiche de SW-CORE-01 ».</>,
+            ]}
+          />
+          <Note>
+            Les indicateurs de l'accueil décrivent la <b>documentation</b> : ce qui manque, ce
+            qui n'a pas de secours, ce dont la garantie tombe. NetSchema ne dialogue pas avec
+            les équipements et ne sait pas s'ils répondent — aucun voyant ne le prétend.
+          </Note>
+        </>
+      ),
+    },
+    {
       id: 'assistant',
       title: 'Assistant de conception',
       keywords:

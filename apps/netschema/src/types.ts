@@ -412,8 +412,12 @@ export interface Classeur {
   activePage?: number
 }
 
-/** Module affiché : schéma, inventaire, baies, flux, découverte ou guide. */
+/**
+ * Module affiché : schéma, inventaire, baies, flux, découverte ou guide — et l'accueil, qui
+ * n'existe que dans la nouvelle interface (l'interface classique ouvre sur le schéma).
+ */
 export type AppView =
+  | 'home'
   | 'diagram'
   | 'inventory'
   | 'racks'

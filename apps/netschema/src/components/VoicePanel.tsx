@@ -45,6 +45,7 @@ export function VoicePanel() {
   const dictee = useDiagram((s) => s.dicteeVocale)
   const attente = useDiagram((s) => s.attenteVocale)
   const demandeEcoute = useDiagram((s) => s.demandeEcoute)
+  const nouvelleInterface = useDiagram((s) => s.interfaceUi === 'nouvelle')
 
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
@@ -208,7 +209,12 @@ export function VoicePanel() {
     // Posé sur la palette, dont on n'a pas l'usage pendant qu'on dicte : le plan reste dégagé.
     // Le magasin connaît ce débord (`bandeMasquee`) et cadre le schéma à côté.
     // Au-dessus de la barre des pages, qu'il ne doit pas recouvrir : on change de page en dictant.
-    <div className="fixed bottom-14 left-4 z-50 w-96 max-w-[92vw] overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-slate-200">
+    <div
+      className={`fixed left-4 z-50 w-96 max-w-[92vw] overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-slate-200 ${
+        // Dans la nouvelle interface, le dock occupe le bas du plan : le panneau passe au-dessus.
+        nouvelleInterface ? 'bottom-[108px]' : 'bottom-14'
+      }`}
+    >
       <header className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
         <h2 className="text-[13px] font-semibold text-slate-800">Commande vocale</h2>
         <button
