@@ -156,8 +156,11 @@ export function fusionner(existant, collecte, options = {}) {
   }
 
   // ── Liaisons ───────────────────────────────────────────────────────────────
-  const nomExistant = (id) => nodesExistants.find((node) => node.id === id)?.name ?? id
-  const nomCollecte = (id) => nodesCollectes.find((node) => node.id === id)?.name ?? id
+  // Par table, pas par recherche : ces deux noms sont demandés pour chaque liaison.
+  const nomsExistants = new Map(nodesExistants.map((node) => [node.id, node.name]))
+  const nomsCollectes = new Map(nodesCollectes.map((node) => [node.id, node.name]))
+  const nomExistant = (id) => nomsExistants.get(id) ?? id
+  const nomCollecte = (id) => nomsCollectes.get(id) ?? id
 
   const links = (existant.links ?? []).map((link) => ({ ...link }))
   const parSignature = new Map()
@@ -206,15 +209,15 @@ export function fusionner(existant, collecte, options = {}) {
     veut vraiment dire « plus de câble ».
   */
   const interroges = new Set(paires.map(({ existant: node }) => node.id))
-  const liensRetires = []
+  const liensRetires = new Set()
   for (const link of links) {
     if (signaturesVues.has(signatureLiaison(link, nomExistant))) continue
     const vraimentAbsent = interroges.has(link.from) && interroges.has(link.to)
     if (!vraimentAbsent) continue
     rapport.liaisonsAbsentes.push({ de: nomExistant(link.from), vers: nomExistant(link.to) })
-    if (retirerLiensAbsents) liensRetires.push(link.id)
+    if (retirerLiensAbsents) liensRetires.add(link.id)
   }
-  const liensFinaux = links.filter((link) => !liensRetires.includes(link.id))
+  const liensFinaux = links.filter((link) => !liensRetires.has(link.id))
 
   return {
     document: { ...existant, nodes, links: liensFinaux },

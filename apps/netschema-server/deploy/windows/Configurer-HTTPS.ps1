@@ -153,9 +153,32 @@ if ($AutoSigne) {
     $sujets = $sujets | Where-Object { $_ } | Select-Object -Unique
 
     Etape "Génération d'un certificat auto-signé pour : $($sujets -join ', ')"
-    $certificat = New-SelfSignedCertificate -DnsName $sujets -CertStoreLocation Cert:\LocalMachine\My `
-        -FriendlyName 'NetSchema (auto-signé)' -NotAfter (Get-Date).AddYears(3) `
-        -KeyExportPolicy Exportable -KeyLength 2048 -KeyAlgorithm RSA -HashAlgorithm SHA256
+    $reglages = @{
+        DnsName           = $sujets
+        CertStoreLocation = 'Cert:\LocalMachine\My'
+        FriendlyName      = 'NetSchema (auto-signé)'
+        NotAfter          = (Get-Date).AddYears(3)
+        KeyExportPolicy   = 'Exportable'
+        KeyLength         = 2048
+        KeyAlgorithm      = 'RSA'
+        HashAlgorithm     = 'SHA256'
+    }
+    # Ce certificat va être installé comme autorité de confiance, ici et sur les postes. On
+    # écrit donc dedans ce qu'il a le droit de faire : authentifier un serveur, et rien
+    # signer d'autre. Sans cela, qui volerait sa clé pourrait fabriquer des certificats que
+    # ces machines accepteraient pour n'importe quel site.
+    $bornes = @{
+        KeyUsage      = 'DigitalSignature', 'KeyEncipherment'
+        TextExtension = @('2.5.29.19={critical}{text}ca=false', '2.5.29.37={text}1.3.6.1.5.5.7.3.1')
+    }
+    try {
+        $certificat = New-SelfSignedCertificate @reglages @bornes
+    } catch {
+        # Version de Windows qui ne connaît pas ces réglages : on retombe sur le certificat
+        # simple plutôt que de laisser le service sans HTTPS.
+        Write-Host "    Certificat créé sans restriction d'usage ($($_.Exception.Message))" -ForegroundColor Yellow
+        $certificat = New-SelfSignedCertificate @reglages
+    }
 
     $octets = New-Object byte[] 24
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($octets)
@@ -196,8 +219,7 @@ if ($AutoSigne) {
     if (-not $Pfx) { $Pfx = Read-Host '  Chemin du fichier .pfx' }
     if (-not (Test-Path $Pfx)) { throw "Fichier introuvable : $Pfx" }
     $secret = Read-Host '  Mot de passe du PFX' -AsSecureString
-    $motDePasse = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret))
+    $motDePasse = (New-Object Net.NetworkCredential('', $secret)).Password
 
     Etape 'Vérification du certificat'
     try {
@@ -247,7 +269,19 @@ Ok "Port $Port, cookies « Secure », certificat déclaré."
 $nssm = Join-Path $InstallDir 'nssm.exe'
 if (Test-Path $nssm) {
     Etape 'Mise à jour des variables du service'
-    $variables = Get-Content $fichierEnv | Where-Object { $_ -match '^[A-Z][A-Z_]*=' } | ForEach-Object { $_.Trim() }
+    # Le service lit lui-même netschema.env quand on lui en donne le chemin : le mot de passe
+    # du certificat reste dans ce fichier réservé, au lieu d'être recopié dans le registre,
+    # que tout compte de la machine peut lire.
+    $configJs = Join-Path $InstallDir 'dist\config.js'
+    $litLeFichier = (Test-Path $configJs) -and [bool](Select-String -Path $configJs -Pattern 'NETSCHEMA_ENV_FILE' -SimpleMatch -Quiet)
+    if ($litLeFichier) {
+        $variables = @("NETSCHEMA_ENV_FILE=$fichierEnv")
+    } else {
+        # Serveur installé d'une version plus ancienne : il ne sait pas lire le fichier.
+        Write-Host '    Version installée ancienne : les variables restent dans les réglages du service.' -ForegroundColor Yellow
+        Write-Host '    Relancez 1-Installer.cmd pour mettre le serveur à jour, puis ce script.' -ForegroundColor Yellow
+        $variables = Get-Content $fichierEnv | Where-Object { $_ -cmatch '^NETSCHEMA_[A-Z0-9_]+=' } | ForEach-Object { $_.Trim() }
+    }
     Invoke-Externe -Fichier $nssm -Arguments (@('set', $ServiceName, 'AppEnvironmentExtra') + $variables) | Out-Null
 }
 

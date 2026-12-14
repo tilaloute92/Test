@@ -84,7 +84,7 @@ fichiers, redémarre et vérifie. La nouvelle adresse s'affiche : `https://winas
 
 **Clic droit sur `3-Diagnostic.cmd` → Exécuter en tant qu'administrateur.** Il n'installe rien :
 il écrit un rapport complet (version de Node, état du service, ports, journaux, configuration
-sans les mots de passe) dans `C:\ProgramData\NetSchema\diagnostic-….txt`. C'est ce fichier
+secrets masqués) dans `C:\ProgramData\NetSchema\logs\diagnostic-….txt`. C'est ce fichier
 qu'il faut transmettre.
 
 Les trois causes les plus fréquentes :

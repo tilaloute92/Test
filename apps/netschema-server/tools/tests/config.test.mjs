@@ -11,7 +11,7 @@ import { after, describe, it } from 'node:test'
  * cookie mal encodé — pourrait soit ouvrir la porte, soit la condamner.
  */
 
-const { loadConfig } = await import('../../dist/config.js')
+const { chargerFichierEnv, loadConfig } = await import('../../dist/config.js')
 const { cookies } = await import('../../dist/auth/sessions.js')
 
 const dossiers = []
@@ -141,5 +141,62 @@ describe('lecture des cookies', () => {
     assert.equal(lus.netschema_sid, 'abc')
     assert.equal(lus.toString, undefined)
     assert.equal({}.piege, undefined)
+  })
+})
+
+describe('fichier de configuration lu par le service', () => {
+  it('pose les variables NETSCHEMA_ qui manquent, et rien d’autre', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'netschema-env-'))
+    try {
+      const fichier = resolve(dir, 'netschema.env')
+      writeFileSync(
+        fichier,
+        [
+          '\uFEFF# Configuration',
+          'NETSCHEMA_PORT=8443',
+          '  NETSCHEMA_TLS_PASSPHRASE = abc=def==  ',
+          'NETSCHEMA_HOST=0.0.0.0',
+          // Ce qui ferait charger du code ou détourner le service ne passe pas.
+          'NODE_OPTIONS=--require C:\\piege.js',
+          'Path=C:\\piege',
+          'netschema_port=1',
+          'NETSCHEMA_ENV_FILE=autre.env',
+          '=sans nom',
+          'sans egal',
+          '',
+        ].join('\r\n'),
+      )
+      const cible = { NETSCHEMA_HOST: '127.0.0.1' }
+      const poses = chargerFichierEnv(fichier, cible)
+      assert.deepEqual(poses, ['NETSCHEMA_PORT', 'NETSCHEMA_TLS_PASSPHRASE'])
+      assert.deepEqual(cible, { NETSCHEMA_HOST: '127.0.0.1', NETSCHEMA_PORT: '8443', NETSCHEMA_TLS_PASSPHRASE: 'abc=def==' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('est pris en compte au démarrage quand NETSCHEMA_ENV_FILE le désigne', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'netschema-env-'))
+    try {
+      const fichier = resolve(dir, 'netschema.env')
+      writeFileSync(fichier, `NETSCHEMA_PORT=9123\nNETSCHEMA_DATA_DIR=${dir}\nNETSCHEMA_SESSION_MINUTES=30\n`)
+      const config = avecEnv(
+        { NETSCHEMA_ENV_FILE: fichier, NETSCHEMA_PORT: undefined, NETSCHEMA_DATA_DIR: undefined, NETSCHEMA_SESSION_MINUTES: '45', NETSCHEMA_SESSION_SECRET: undefined },
+        loadConfig,
+      )
+      assert.equal(config.port, 9123)
+      assert.equal(config.dataDir, dir)
+      // L'environnement l'emporte sur le fichier.
+      assert.equal(config.sessionMinutes, 45)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuse de démarrer si le fichier désigné est illisible', () => {
+    assert.throws(
+      () => avecEnv({ NETSCHEMA_ENV_FILE: resolve(tmpdir(), 'netschema-absent', 'netschema.env') }, loadConfig),
+      /Fichier de configuration illisible/,
+    )
   })
 })

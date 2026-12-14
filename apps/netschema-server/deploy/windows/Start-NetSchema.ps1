@@ -25,6 +25,9 @@ if (Test-Path $EnvFile) {
         $index = $trimmed.IndexOf('=')
         if ($index -lt 1) { continue }
         $name = $trimmed.Substring(0, $index).Trim()
+        # Seules les variables du service : un fichier de configuration ne doit pas pouvoir
+        # régler Node lui-même (NODE_OPTIONS ferait exécuter du code au démarrage).
+        if ($name -cnotmatch '^NETSCHEMA_[A-Z0-9_]+$') { continue }
         $value = $trimmed.Substring($index + 1).Trim()
         [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }

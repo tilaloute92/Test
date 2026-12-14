@@ -162,7 +162,50 @@ export interface Config {
   maxDiagrams: number
 }
 
+/**
+ * Lit un fichier de configuration « NOM=valeur » et pose les variables qui manquent encore.
+ *
+ * Le service lit ainsi lui-même `netschema.env`. Auparavant, l'installation recopiait chaque
+ * ligne du fichier dans les réglages du service Windows — c'est-à-dire dans le registre, que
+ * tout compte de la machine peut lire : le mot de passe du certificat s'y retrouvait en clair.
+ * Le registre ne porte plus que le chemin du fichier, et le fichier est réservé au service.
+ *
+ * Deux règles :
+ *   - seules les variables `NETSCHEMA_…` sont prises. Un fichier de configuration ne doit pas
+ *     pouvoir régler Node lui-même : `NODE_OPTIONS=--require …` ferait exécuter du code au
+ *     démarrage du service ;
+ *   - une variable déjà posée dans l'environnement garde sa valeur.
+ *
+ * Rend les noms effectivement posés.
+ */
+export function chargerFichierEnv(chemin: string, cible: NodeJS.ProcessEnv = process.env): string[] {
+  let texte: string
+  try {
+    texte = readFileSync(chemin, 'utf8')
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`Fichier de configuration illisible (NETSCHEMA_ENV_FILE=${chemin}) : ${detail}`)
+  }
+  const poses: string[] = []
+  // Une marque d'ordre d'octets en tête se collerait au nom de la première variable.
+  for (const brute of texte.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const ligne = brute.trim()
+    if (!ligne || ligne.startsWith('#')) continue
+    const egal = ligne.indexOf('=')
+    if (egal < 1) continue
+    const nom = ligne.slice(0, egal).trim()
+    if (!/^NETSCHEMA_[A-Z0-9_]+$/.test(nom) || nom === 'NETSCHEMA_ENV_FILE') continue
+    const deja = cible[nom]
+    if (deja !== undefined && deja.trim() !== '') continue
+    cible[nom] = ligne.slice(egal + 1).trim()
+    poses.push(nom)
+  }
+  return poses
+}
+
 export function loadConfig(): Config {
+  const fichierEnv = env('NETSCHEMA_ENV_FILE')
+  if (fichierEnv) chargerFichierEnv(isAbsolute(fichierEnv) ? fichierEnv : resolve(process.cwd(), fichierEnv))
   const dataDir = absolute(env('NETSCHEMA_DATA_DIR') ?? 'data')
   const webDir = absolute(env('NETSCHEMA_WEB_DIR') ?? '../netschema/dist')
   const tlsCert = env('NETSCHEMA_TLS_CERT')

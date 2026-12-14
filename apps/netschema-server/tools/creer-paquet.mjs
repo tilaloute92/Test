@@ -10,7 +10,7 @@
  *   node tools/creer-paquet.mjs [dossier-de-sortie]
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -81,6 +81,21 @@ for (const fichier of [
 }
 cpSync(join(racineServeur, 'INSTALLATION-RAPIDE.md'), join(etape, 'LISEZ-MOI.md'))
 cpSync(join(racineServeur, 'DEPLOIEMENT-WINDOWS.md'), join(etape, 'DEPLOIEMENT-WINDOWS.md'))
+
+/*
+  Fins de ligne Windows pour ce qui se lit ou s'exécute sur le serveur.
+
+  Un fichier .cmd aux fins de ligne Unix s'exécute… jusqu'au jour où un « goto » ne trouve plus
+  son étiquette : l'interpréteur de commandes les cherche par blocs et se trompe quand les
+  lignes ne finissent pas par CR LF. Et le Bloc-notes des Windows Server anciens affiche un
+  fichier Unix sur une seule ligne. Le paquet est fabriqué sous Linux : on convertit ici.
+*/
+for (const fichier of readdirSync(etape)) {
+  if (!/\.(cmd|ps1|md|txt|example|config)$/i.test(fichier)) continue
+  const chemin = join(etape, fichier)
+  const octets = readFileSync(chemin)
+  writeFileSync(chemin, Buffer.from(octets.toString('latin1').replace(/\r?\n/g, '\r\n'), 'latin1'))
+}
 
 writeFileSync(
   join(etape, 'VERSION.txt'),

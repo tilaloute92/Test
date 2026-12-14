@@ -200,9 +200,15 @@ et écrit un fichier de projet ouvrable directement. Aucune dépendance npm : il
 
 ```bash
 node tools/collector/netschema-collect.mjs --subnet 10.10.0.0/24 --out site.json
-node tools/collector/netschema-collect.mjs --subnet 10.10.0.0/24 --snmp-community public --out site.json
+node tools/collector/netschema-collect.mjs --subnet 10.10.0.0/24 --snmp-community-file communaute.txt --out site.json
 node tools/collector/netschema-collect.mjs --from exemples/lldp.txt exemples/nmap.xml --out exemple.json
 ```
+
+La communauté SNMP se donne dans un fichier (`--snmp-community-file`) ou par la variable
+`NETSCHEMA_SNMP_COMMUNITY` plutôt que sur la ligne de commande, où elle resterait lisible dans
+la liste des processus. Elle n'est envoyée qu'aux hôtes qui ont répondu au balayage ou qui
+appartiennent aux réseaux balayés : une adresse seulement annoncée par un voisin LLDP/CDP ou
+une table ARP n'est pas interrogée, sauf `--snmp-perimetre <réseau>`.
 
 En SNMP, il relève le nom système, la description et la table LLDP distante de chaque hôte
 trouvé. Avec `--topologie`, il lit en plus les interfaces (nom, débit, description), les

@@ -199,11 +199,39 @@ l'installation sans toucher aux schémas, aux comptes ni à la configuration.
   télécharge NSSM tout seul ; on peut aussi le poser à côté du script ou le désigner par
   `-NssmPath`.
 
+  > Le téléchargement de NSSM se fait en HTTPS mais **sans contrôle d'empreinte** : son
+  > éditeur ne signe pas le programme. Sur un serveur sensible, téléchargez `nssm.exe`
+  > vous-même, vérifiez-le, et posez-le à côté de `1-Installer.cmd` : c'est alors celui-là qui
+  > est utilisé. Le programme d'installation de Node.js, lui, est vérifié — il doit porter la
+  > signature de son éditeur, sinon rien n'est installé.
+
   > Un compte de service dédié serait plus fin, mais il se paie cher sur une installation
   > qu'on veut sans surprise : NSSM refuse un compte virtuel (`ObjectName` exige un mot de
   > passe), et un compte créé à la main doit recevoir le droit « ouvrir une session en tant
   > que service », faute de quoi le service ne démarre pas. Ce qui protège réellement les
   > schémas et les comptes, c'est la restriction d'accès posée sur le dossier de données.
+  > Conséquence à connaître : une faille dans le service donnerait les droits du système.
+  > D'où le verrouillage ci-dessous, et l'intérêt de garder le serveur à jour.
+
+### Qui peut toucher aux fichiers
+
+Le service s'exécute avec les droits du système : tout ce qu'il exécute doit être hors de
+portée des comptes ordinaires. L'installeur s'en charge, à chaque exécution :
+
+| Dossier | Système et administrateurs | Autres comptes |
+| --- | --- | --- |
+| `C:\Apps\NetSchema` (programme, scripts, collecteur) | tout | lecture seule |
+| `C:\Apps\NetSchema\netschema.env` (peut contenir le mot de passe du certificat) | tout | rien |
+| `C:\ProgramData\NetSchema` (données, journaux, rapports de diagnostic) | tout | rien |
+
+Un dossier créé à la racine d'un disque est, par défaut sous Windows, modifiable par tout
+compte ouvert sur la machine : avant ce verrouillage, déposer un fichier dans
+`C:\Apps\NetSchema` suffisait à le faire exécuter par le service. **Si des comptes non
+administrateurs ont accès à ce serveur, relancez `1-Installer.cmd` avec cette version** : il
+reprend la propriété du dossier, remet ses droits à plat et remplace entièrement le programme.
+
+Pour vérifier : `icacls C:\Apps\NetSchema` ne doit lister que `SYSTEM`, les administrateurs
+(`F`) et les utilisateurs (`RX`).
 - **Sans NSSM** (serveur sans Internet) — repli sur une tâche planifiée au démarrage, exécutée
   en `SYSTEM`. Utilisable, mais elle ne relance pas le serveur s'il s'arrête seul.
 
@@ -213,9 +241,11 @@ l'installation sans toucher aux schémas, aux comptes ni à la configuration.
 .\Installer-NetSchema.ps1 -Diagnostic
 ```
 
-Écrit `C:\ProgramData\NetSchema\diagnostic-….txt` : version de Node, état du service, ports
-en écoute, configuration, journaux. Aucun mot de passe n'y figure — c'est le fichier à
-transmettre.
+Écrit `C:\ProgramData\NetSchema\logs\diagnostic-….txt` : version de Node, état du service,
+ports en écoute, configuration, droits du dossier, journaux. Les valeurs secrètes de la
+configuration (mot de passe du certificat, secret de session) y sont remplacées par
+« (masqué) » — c'est le fichier à transmettre. Il cite le journal d'audit, donc des
+identifiants et des adresses de postes : le dossier `logs` est réservé aux administrateurs.
 
 ---
 
@@ -280,8 +310,17 @@ C:\Outils\nssm.exe set NetSchema AppStdout C:\ProgramData\NetSchema\data\service
 C:\Outils\nssm.exe set NetSchema AppStderr C:\ProgramData\NetSchema\data\service.log
 C:\Outils\nssm.exe set NetSchema AppRotateFiles 1
 C:\Outils\nssm.exe set NetSchema AppRotateBytes 10485760
-# Variables d'environnement : une ligne NOM=valeur par variable du fichier .env
-C:\Outils\nssm.exe set NetSchema AppEnvironmentExtra (Get-Content C:\Apps\NetSchema\netschema.env | Where-Object { $_ -match '^[A-Z]' })
+# Le service lit lui-même le fichier de configuration : on ne lui donne que son chemin.
+C:\Outils\nssm.exe set NetSchema AppEnvironmentExtra NETSCHEMA_ENV_FILE=C:\Apps\NetSchema\netschema.env
+```
+
+Puis réservez le dossier et la configuration (identifiants de sécurité, valables sur un
+Windows français comme anglais) :
+
+```powershell
+icacls C:\Apps\NetSchema /setowner *S-1-5-32-544 /T /C /Q
+icacls C:\Apps\NetSchema /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+icacls C:\Apps\NetSchema\netschema.env /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
 ```
 
 Sans NSSM, tâche planifiée au démarrage :
@@ -352,10 +391,12 @@ Le secret de session n'a pas à être inventé : s'il est absent, le service en 
 au premier démarrage et le conserve dans `session-secret.key` (lisible par lui seul).
 Redémarrer le service ne déconnecte donc personne.
 
-> Avec NSSM, les variables sont recopiées **dans la définition du service** au moment de
-> l'installation. Après avoir modifié `netschema.env`, rejouez
-> `Installer-NetSchema.ps1` ou la ligne `AppEnvironmentExtra` ci-dessus, puis redémarrez.
-> Avec la tâche planifiée, le fichier est relu à chaque démarrage : un redémarrage suffit.
+> Le service relit `netschema.env` à chaque démarrage (la variable `NETSCHEMA_ENV_FILE` lui
+> en donne le chemin) : après une modification, `Restart-Service NetSchema` suffit. Seules les
+> lignes `NETSCHEMA_…` sont prises en compte ; une variable déjà posée dans l'environnement du
+> service garde sa valeur. Les versions précédentes recopiaient tout le fichier dans la
+> définition du service, donc dans le registre, lisible par tout compte de la machine — mot
+> de passe du certificat compris. Rejouer `1-Installer.cmd` avec cette version l'en retire.
 
 ---
 
@@ -544,7 +585,7 @@ l'archive pour vérifier qu'elle contient bien `users.json` — une sauvegarde q
 pas relire ne sauvegarde rien.
 
 ```powershell
-cd C:\Apps\NetSchema\deploy\windows
+cd C:\Apps\NetSchema
 
 # Une fois, pour vérifier que la destination est accessible :
 .\Sauvegarder-NetSchema.ps1 -Destination \\nas\sauvegardes\netschema
@@ -553,8 +594,20 @@ cd C:\Apps\NetSchema\deploy\windows
 .\Sauvegarder-NetSchema.ps1 -Destination \\nas\sauvegardes\netschema -Planifier
 ```
 
+L'installeur copie ce script dans `C:\Apps\NetSchema`, dossier réservé aux administrateurs :
+lancez-le **de là**. La tâche planifiée tourne sous le compte système, et le script refuse de
+la créer si elle devait pointer vers un dossier que d'autres comptes peuvent modifier (un
+dossier de téléchargement, par exemple) — sinon, remplacer le script suffirait à prendre la
+main sur la machine.
+
 Indiquez une destination **hors du serveur**. Une archive posée sur le même disque ne sert
 à rien le jour où c'est le disque qui lâche.
+
+**Une archive est aussi sensible que le serveur.** Elle contient les comptes (mots de passe
+hachés), le secret qui signe les séances et, si le HTTPS est activé, la clé privée du
+certificat : qui la lit peut se faire passer pour le serveur ou pour un utilisateur. Un dossier
+local créé par le script est réservé aux administrateurs ; sur un partage réseau, c'est à vous
+de restreindre la lecture.
 
 Si vous préférez vos propres outils, un simple miroir fait aussi l'affaire :
 
@@ -590,7 +643,7 @@ d'administration — c'est de là qu'on peut interroger les équipements — et 
 jour, un schéma NetSchema.
 
 ```powershell
-cd C:\Apps\NetSchema\deploy\windows
+cd C:\Apps\NetSchema
 
 # Une fois, pour vérifier les chemins et la joignabilité :
 .\Collecter-NetSchema.ps1 -Captures C:\NetSchema\captures -Schema C:\NetSchema\site.json
@@ -607,6 +660,20 @@ ou un pare-feu qui bloque le 161 — pas un parc démonté. Dans ce cas le rappo
 Le schéma est copié avant chaque écriture (`site.json.AAAAMMJJ-HHMMSS.avant`), et la fusion
 ne touche jamais aux positions, sites, zones, notes, VLAN, baies, annotations ni au
 cartouche : la collecte ne décide que de ce que SNMP lui a dit.
+
+Comme pour la sauvegarde, la tâche tourne sous le compte système : le script et le collecteur
+doivent se trouver dans `C:\Apps\NetSchema` (l'installeur les y copie), et le script prévient
+si le dossier des captures ou celui du schéma est modifiable par d'autres comptes que les
+administrateurs — réservez-les.
+
+**Communauté SNMP.** Pour une collecte en direct (`--subnet … --topologie`), ne la donnez pas
+sur la ligne de commande, où elle reste lisible dans la liste des processus et l'historique :
+écrivez-la dans un fichier réservé (`--snmp-community-file C:\NetSchema\communaute.txt`) ou
+dans la variable `NETSCHEMA_SNMP_COMMUNITY`. Le collecteur ne l'envoie qu'aux adresses qui ont
+répondu à votre balayage ou qui appartiennent aux réseaux balayés ; une adresse simplement
+annoncée par un voisin LLDP ou une table ARP n'est pas interrogée, sauf si vous l'autorisez
+avec `--snmp-perimetre <réseau>`. SNMP v2c transporte la communauté en clair sur le réseau :
+gardez-la en lecture seule, et limitée par liste d'accès aux postes d'administration.
 
 ### Mise à jour
 
@@ -632,6 +699,20 @@ Ce que la mise à jour de sécurité change pour les utilisateurs, une fois pour
   connexion réussie — sans rien demander à l'utilisateur ;
 - un compte désactivé ou inexistant reçoit désormais le même refus qu'un mot de passe faux :
   « Compte désactivé » n'est plus affiché qu'à qui présente le bon mot de passe.
+
+Et pour l'administrateur du serveur :
+
+- le dossier d'installation et celui des données sont réservés au système et aux
+  administrateurs (voir « Qui peut toucher aux fichiers ») ;
+- le service lit lui-même `netschema.env` : le mot de passe du certificat quitte le registre ;
+- les scripts de sauvegarde et de collecte sont copiés dans `C:\Apps\NetSchema` : **recréez
+  les tâches planifiées depuis ce dossier** si vous les aviez créées depuis le dossier du
+  paquet (`.\Sauvegarder-NetSchema.ps1 … -Planifier`, `.\Collecter-NetSchema.ps1 … -Planifier`) ;
+- les rapports de diagnostic vont dans `C:\ProgramData\NetSchema\logs` et masquent les secrets ;
+- un certificat auto-signé créé à partir de cette version ne peut servir qu'à authentifier
+  le serveur (il ne peut plus signer d'autres certificats). Pour en bénéficier sur un
+  certificat déjà créé, relancez `2-Activer-HTTPS.cmd` et redistribuez
+  `netschema-autorite.cer` aux postes.
 
 ### Logos des constructeurs
 
@@ -887,8 +968,7 @@ Trois points méritent l'attention :
   indéfiniment sur la page d'accueil. Il repassera à `true` en phase 2.
 - `HOST=127.0.0.1` : le service n'est plus joignable que depuis la machine elle-même.
 
-Avec NSSM, les variables sont recopiées dans la définition du service : rejouez la ligne
-`AppEnvironmentExtra` (étape 4, point 5) ou le script d'installation, puis redémarrez.
+Le service relit `netschema.env` à chaque démarrage : redémarrez-le après la modification.
 
 ```powershell
 Restart-Service NetSchema

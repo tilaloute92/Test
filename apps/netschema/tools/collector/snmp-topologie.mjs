@@ -290,6 +290,13 @@ export function verserDansSchema(diagram, nomLocal, releve, { kindLocal = 'switc
     local.haTech = local.haTech ?? 'vpc'
   }
 
+  // Interfaces par nom, une fois pour toutes : sans cela, chaque voisin reparcourt la table.
+  const parNom = new Map()
+  for (const itf of releve.interfaces.values()) {
+    const cle = itf.nom?.toLowerCase()
+    if (cle && !parNom.has(cle)) parNom.set(cle, itf)
+  }
+
   let poses = 0
   for (const voisin of releve.voisins) {
     const distant = diagram.node(voisin.nomDistant, {
@@ -297,9 +304,7 @@ export function verserDansSchema(diagram, nomLocal, releve, { kindLocal = 'switc
       notes: 'Découvert par LLDP (SNMP)',
     })
     const agregat = agregatDuPort(releve.agregats, voisin.portLocal)
-    const itf = [...releve.interfaces.values()].find(
-      (i) => i.nom && voisin.portLocal && i.nom.toLowerCase() === voisin.portLocal.toLowerCase(),
-    )
+    const itf = voisin.portLocal ? parNom.get(voisin.portLocal.toLowerCase()) : undefined
     diagram.link(local, distant, {
       portA: voisin.portLocal,
       portB: voisin.portDistant,

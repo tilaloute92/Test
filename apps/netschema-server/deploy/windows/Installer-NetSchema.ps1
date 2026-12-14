@@ -134,6 +134,20 @@ Ce serveur n'a probablement pas d'accès Internet. Installez Node.js à la main 
 "@
     }
 
+    # Le fichier vient d'Internet et s'installe avec tous les droits : on vérifie qu'il porte
+    # bien la signature de l'éditeur de Node.js avant de le lancer.
+    $signature = Get-AuthenticodeSignature -FilePath $msi
+    $signataire = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { '' }
+    if ($signature.Status -ne 'Valid' -or $signataire -notmatch 'OpenJS Foundation|Node\.js Foundation') {
+        Remove-Item $msi -ErrorAction SilentlyContinue
+        throw @"
+Le fichier téléchargé ($nom) ne porte pas la signature attendue de l'éditeur de Node.js
+(état : $($signature.Status)). Rien n'a été installé.
+
+Installez Node.js à la main depuis https://nodejs.org, puis relancez ce script.
+"@
+    }
+
     Info 'Installation silencieuse…'
     $process = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "L'installation de Node.js a échoué (code $($process.ExitCode))." }
@@ -185,6 +199,76 @@ function Nom-Compte {
         return (New-Object Security.Principal.SecurityIdentifier($Sid)).Translate(
             [Security.Principal.NTAccount]).Value
     } catch { return $null }
+}
+
+function Test-DossierDedie {
+    <#
+        Vrai si ce dossier peut être verrouillé et vidé sans dommage : ni la racine d'un
+        disque, ni un dossier du système. Garde-fou contre un -InstallDir ou un -DataDir
+        fourni par erreur.
+    #>
+    param([string]$Chemin)
+    if (-not $Chemin) { return $false }
+    $propre = $Chemin.TrimEnd('\', '/')
+    if ($propre.Length -le 2 -or -not (Split-Path -Leaf $propre)) { return $false }
+    $interdits = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData,
+        $env:SystemDrive, $env:USERPROFILE, $env:PUBLIC)
+    if ($env:SystemDrive) { $interdits += (Join-Path $env:SystemDrive 'Users') }
+    foreach ($interdit in ($interdits | Where-Object { $_ })) {
+        if ($propre -ieq $interdit.TrimEnd('\', '/')) { return $false }
+    }
+    return $true
+}
+
+function Reserver-Dossier {
+    <#
+        Réserve un dossier au système et aux administrateurs.
+
+        Un dossier créé hors de « Program Files » hérite des droits de la racine du disque, et
+        ceux-ci laissent tout compte ouvert sur la machine y créer et y modifier des fichiers.
+        Or le service exécute ce dossier sous le compte système : y déposer un fichier
+        revenait à devenir administrateur de la machine.
+
+        Les comptes sont désignés par leur identifiant de sécurité, précédé d'un astérisque
+        pour icacls : le même sur un Windows français ou anglais.
+          S-1-5-18      compte système        S-1-5-32-544  administrateurs
+          S-1-5-32-545  utilisateurs (lecture seule, et seulement sur demande)
+    #>
+    param([string]$Chemin, [switch]$LectureUtilisateurs, [switch]$Reinitialiser)
+    if (-not (Test-DossierDedie $Chemin) -or -not (Test-Path $Chemin)) { return $false }
+    $reussi = $true
+    $etapes = @(
+        # Propriétaire d'abord : celui d'un dossier peut toujours en réécrire les droits.
+        @($Chemin, '/setowner', '*S-1-5-32-544', '/T', '/C', '/Q'),
+        # Remise à plat : un droit posé à la main sur ce dossier avant nous ne survit pas.
+        @($Chemin, '/reset', '/C', '/Q')
+    )
+    $droits = @($Chemin, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+    if ($LectureUtilisateurs) { $droits += '*S-1-5-32-545:(OI)(CI)RX' }
+    $etapes += , $droits
+    # Les fichiers déjà là reprennent alors les droits du dossier, et rien d'autre.
+    if ($Reinitialiser) { $etapes += , @((Join-Path $Chemin '*'), '/reset', '/T', '/C', '/Q') }
+    foreach ($arguments in $etapes) {
+        $resultat = Invoke-Externe -Fichier (Join-Path $env:SystemRoot 'System32\icacls.exe') -Arguments $arguments
+        if ($resultat.Code -ne 0) {
+            $reussi = $false
+            Write-Verbose $resultat.Sortie
+        }
+    }
+    return $reussi
+}
+
+function Masquer-Secret {
+    <#
+        Une ligne de configuration, sa valeur masquée si le nom annonce un secret. Le rapport
+        de diagnostic est fait pour être transmis : le mot de passe du certificat n'a pas à
+        voyager avec lui.
+    #>
+    param([string]$Ligne)
+    if ($Ligne -match '^(\s*#?\s*[A-Za-z_][A-Za-z0-9_]*(PASS|SECRET|TOKEN|COMMUNITY|CREDENTIAL)[A-Za-z0-9_]*\s*=)\s*\S') {
+        return $Matches[1] + '(masqué)'
+    }
+    return $Ligne
 }
 
 function Compte-Du-Service {
@@ -296,7 +380,11 @@ function Demarrer-Service {
 # ══════════════════════════════════════════════════════════════════════════════
 
 function Rapport-Diagnostic {
-    $chemin = Join-Path ([IO.Path]::GetDirectoryName($DataDir)) ("diagnostic-{0:yyyyMMdd-HHmmss}.txt" -f (Get-Date))
+    # Écrit dans le dossier des journaux, réservé aux administrateurs : le rapport cite le
+    # journal d'audit et la configuration.
+    $dossierRapport = Join-Path ([IO.Path]::GetDirectoryName($DataDir)) 'logs'
+    New-Item -ItemType Directory -Force -Path $dossierRapport | Out-Null
+    $chemin = Join-Path $dossierRapport ("diagnostic-{0:yyyyMMdd-HHmmss}.txt" -f (Get-Date))
     $lignes = New-Object Collections.Generic.List[string]
     function Bloc([string]$titre, [scriptblock]$action) {
         $lignes.Add('')
@@ -314,7 +402,11 @@ function Rapport-Diagnostic {
     Bloc 'Service' { Get-Service -Name $ServiceName -ErrorAction SilentlyContinue | Format-List * }
     Bloc 'Tâche planifiée' { Tache-Planifiee | Format-List TaskName, State }
     Bloc 'Dossier installé' { Get-ChildItem $InstallDir -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime }
-    Bloc 'Configuration' { Get-Content (Join-Path $InstallDir 'netschema.env') -ErrorAction SilentlyContinue }
+    Bloc 'Configuration' {
+        Get-Content (Join-Path $InstallDir 'netschema.env') -ErrorAction SilentlyContinue |
+            ForEach-Object { Masquer-Secret $_ }
+    }
+    Bloc 'Droits du dossier installé' { (Invoke-Externe -Fichier 'icacls' -Arguments @($InstallDir)).Sortie }
     Bloc 'Dossier de données' { Get-ChildItem $DataDir -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime }
     Bloc 'Ports en écoute' { (Invoke-Externe -Fichier 'netstat' -Arguments @('-ano')).Sortie -split "`r?`n" | Select-String ":$Port" }
     Bloc 'Santé du service' { try { Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 5 } catch { $_.Exception.Message } }
@@ -384,6 +476,7 @@ function Installation {
     if ((Test-Path $webPaquet) -and (Test-Path $srvPaquet)) {
         $webSource = Join-Path $PSScriptRoot 'web'
         $serveurSource = Join-Path $PSScriptRoot 'serveur'
+        $collecteurSource = Join-Path $PSScriptRoot 'collector'
         Ok 'Paquet prêt à installer détecté : aucune compilation nécessaire.'
     } else {
         if (-not $SourceRoot) {
@@ -410,6 +503,7 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         }
         $webSource = Join-Path $SourceRoot 'apps\netschema\dist'
         $serveurSource = Join-Path $SourceRoot 'apps\netschema-server'
+        $collecteurSource = Join-Path $SourceRoot 'apps\netschema\tools\collector'
         Info "Compilation depuis $SourceRoot (quelques minutes)…"
 
         Etape 'Interface web'
@@ -440,16 +534,42 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         Start-Sleep -Seconds 2
     }
     New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $InstallDir 'web'), $DataDir | Out-Null
-    # On vide l'ancien contenu compilé : une mise à jour ne doit pas laisser traîner les
-    # fichiers d'une version précédente. Les données et la configuration, elles, sont ailleurs.
+
+    # Verrouillage avant toute copie : rien de ce qui suit ne doit pouvoir être remplacé par
+    # un compte ordinaire entre la copie et le démarrage du service.
+    if (Reserver-Dossier -Chemin $InstallDir -LectureUtilisateurs -Reinitialiser) {
+        Ok "Dossier $InstallDir réservé en écriture au système et aux administrateurs."
+    } else {
+        Avert "Les droits de $InstallDir n'ont pas pu être restreints : vérifiez-les (icacls `"$InstallDir`")."
+    }
+    # Journaux d'installation et rapports de diagnostic : administrateurs seulement. Le dossier
+    # parent des données n'est verrouillé que s'il est bien celui de NetSchema.
+    $racineDonnees = [IO.Path]::GetDirectoryName($DataDir)
+    if ((Split-Path -Leaf $racineDonnees) -ieq 'NetSchema') { Reserver-Dossier -Chemin $racineDonnees | Out-Null }
+    Reserver-Dossier -Chemin (Join-Path $racineDonnees 'logs') | Out-Null
+
+    # On vide l'ancien contenu : une mise à jour ne doit laisser traîner ni les fichiers d'une
+    # version précédente, ni un fichier déposé là par quelqu'un d'autre. Les données et la
+    # configuration, elles, ne sont pas touchées.
     Remove-Item (Join-Path $InstallDir 'web\*') -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $InstallDir 'dist') -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($ancien in @('dist', 'node_modules', 'tools', 'collector')) {
+        Remove-Item (Join-Path $InstallDir $ancien) -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Copy-Item (Join-Path $webSource '*') (Join-Path $InstallDir 'web') -Recurse -Force
     foreach ($element in @('dist', 'node_modules', 'package.json', 'tools')) {
         $depuis = Join-Path $serveurSource $element
         if (Test-Path $depuis) { Copy-Item $depuis $InstallDir -Recurse -Force }
     }
-    Copy-Item (Join-Path $PSScriptRoot 'Start-NetSchema.ps1') $InstallDir -Force -ErrorAction SilentlyContinue
+    # Les scripts d'exploitation et le collecteur sont copiés ici, dans le dossier verrouillé :
+    # les tâches planifiées tournent sous le compte système, et ne doivent jamais pointer vers
+    # un dossier de téléchargement que d'autres comptes pourraient modifier.
+    foreach ($nom in @('Start-NetSchema.ps1', 'Sauvegarder-NetSchema.ps1', 'Collecter-NetSchema.ps1', 'Configurer-HTTPS.ps1')) {
+        $depuis = Join-Path $PSScriptRoot $nom
+        if (Test-Path $depuis) { Copy-Item $depuis $InstallDir -Force -ErrorAction SilentlyContinue }
+    }
+    if ($collecteurSource -and (Test-Path $collecteurSource)) {
+        Copy-Item $collecteurSource (Join-Path $InstallDir 'collector') -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Ok "Fichiers installés dans $InstallDir"
 
     # ── 4. Configuration ──────────────────────────────────────────────────────
@@ -482,6 +602,10 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         Ecrire-Fichier -Chemin $fichierEnv -Lignes $lignesEnv
         Ok "Configuration écrite : $fichierEnv"
     }
+    # La configuration peut porter le mot de passe du certificat : elle ne se lit que par le
+    # système et les administrateurs, pas par tout compte ouvert sur la machine.
+    Invoke-Externe -Fichier (Join-Path $env:SystemRoot 'System32\icacls.exe') `
+        -Arguments @($fichierEnv, '/inheritance:r', '/grant:r', '*S-1-5-18:F', '*S-1-5-32-544:F') | Out-Null
 
     # ── 5. Service ────────────────────────────────────────────────────────────
     Titre '5/8  Service Windows'
@@ -521,10 +645,10 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
                 @('AppRotateBytes', '10485760'))) {
             Invoke-Externe -Fichier $NssmPath -Arguments (@('set', $ServiceName) + $reglage) | Out-Null
         }
-        $variables = Get-Content $fichierEnv | Where-Object { $_ -match '^[A-Z][A-Z_]*=' } | ForEach-Object { $_.Trim() }
-        if ($variables) {
-            Invoke-Externe -Fichier $NssmPath -Arguments (@('set', $ServiceName, 'AppEnvironmentExtra') + $variables) | Out-Null
-        }
+        # Le service lit lui-même netschema.env : on ne lui donne que le chemin du fichier.
+        # Recopier les variables ici les écrivait dans le registre, que tout compte de la
+        # machine peut lire — mot de passe du certificat compris.
+        Invoke-Externe -Fichier $NssmPath -Arguments @('set', $ServiceName, 'AppEnvironmentExtra', "NETSCHEMA_ENV_FILE=$fichierEnv") | Out-Null
         Ok "Service « $ServiceName » déclaré (redémarrage automatique en cas d'arrêt)."
     } else {
         Avert "NSSM indisponible : repli sur une tâche planifiée (pas de relance après un plantage)."
@@ -538,6 +662,7 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
                 '    if (-not $t -or $t.StartsWith(''#'')) { continue }',
                 '    $i = $t.IndexOf(''='')',
                 '    if ($i -lt 1) { continue }',
+                '    if ($t.Substring(0, $i).Trim() -cnotmatch ''^NETSCHEMA_[A-Z0-9_]+$'') { continue }',
                 '    [Environment]::SetEnvironmentVariable($t.Substring(0, $i).Trim(), $t.Substring($i + 1).Trim(), ''Process'')',
                 '}',
                 'Set-Location $dossier',
@@ -585,6 +710,8 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         Ok "Dossier de données réservé à $compte et aux administrateurs."
         if ($compte -ne $systeme) {
             Invoke-Externe -Fichier 'icacls' -Arguments @($InstallDir, '/grant:r', "$($compte):(OI)(CI)RX") | Out-Null
+            # Le service doit pouvoir lire sa configuration, et lui seul en plus des administrateurs.
+            Invoke-Externe -Fichier 'icacls' -Arguments @($fichierEnv, '/grant:r', "$($compte):R") | Out-Null
         }
     }
 
@@ -637,11 +764,10 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         for ($essai = 1; $essai -le 3 -and -not $cree; $essai++) {
             $secret = Read-Host '    Mot de passe' -AsSecureString
             $confirmation = Read-Host '    Confirmation' -AsSecureString
-            $a = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-                [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret))
-            $b = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-                [Runtime.InteropServices.Marshal]::SecureStringToBSTR($confirmation))
-            if ($a -ne $b) { Avert 'Les deux saisies diffèrent.'; continue }
+            # Par NetworkCredential : pas de copie en mémoire non gérée à libérer ensuite.
+            $a = (New-Object Net.NetworkCredential('', $secret)).Password
+            $b = (New-Object Net.NetworkCredential('', $confirmation)).Password
+            if ($a -cne $b) { Avert 'Les deux saisies diffèrent.'; continue }
 
             $env:NETSCHEMA_DATA_DIR = $DataDir
             # Le mot de passe passe par l'entrée standard : en argument, il serait lisible
@@ -649,11 +775,19 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
             # L'outil refuse un mot de passe trop faible en écrivant sur sa sortie d'erreur :
             # il faut donc désarmer l'arrêt sur erreur, sinon l'installation s'interromprait
             # sur une simple faute de frappe.
+            #
+            # Windows PowerShell transmet par défaut le texte en ASCII à un programme externe :
+            # un « é » ou un « € » du mot de passe arrivait changé en « ? », et le compte était
+            # créé avec un autre mot de passe que celui saisi. On impose l'UTF-8, sans marque
+            # d'ordre d'octets — elle ferait partie du mot de passe.
             $precedent = $ErrorActionPreference
+            $encodagePrecedent = $OutputEncoding
             $ErrorActionPreference = 'Continue'
+            $OutputEncoding = New-Object Text.UTF8Encoding $false
             $sortie = $a | & node (Join-Path $InstallDir 'tools\netschema-user.mjs') `
                 add $identifiant --role admin --password-stdin 2>&1
             $code = $LASTEXITCODE
+            $OutputEncoding = $encodagePrecedent
             $ErrorActionPreference = $precedent
             $a = $null; $b = $null
             if ($code -eq 0) {

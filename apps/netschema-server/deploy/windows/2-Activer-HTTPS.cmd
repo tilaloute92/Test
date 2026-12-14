@@ -11,15 +11,18 @@ rem  ou un certificat deja present dans le magasin de l'ordinateur.
 rem ============================================================================
 title NetSchema - HTTPS
 
-net session >nul 2>&1
+rem Les outils du systeme sont appeles par leur chemin complet : sans cela, un
+rem fichier nomme net.exe ou powershell.exe depose a cote de celui-ci serait
+rem lance a leur place, avec les droits administrateur.
+"%SystemRoot%\System32\net.exe" session >nul 2>&1
 if %errorlevel% neq 0 (
     echo.
     echo   Demande des droits administrateur...
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
 
-powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0' -Recurse -Include *.ps1 | Unblock-File" >nul 2>&1
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0' -Recurse -Include *.ps1 | Unblock-File" >nul 2>&1
 if not "%~1"=="" goto :lancer
 
 echo.
@@ -37,16 +40,16 @@ if "%CHOIX%"=="3" goto :empreinte
 goto :lancer
 
 :autosigne
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -AutoSigne
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -AutoSigne
 goto :fin
 
 :empreinte
 set "EMPREINTE="
 set /p EMPREINTE=  Empreinte du certificat : 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -Empreinte "%EMPREINTE%"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -Empreinte "%EMPREINTE%"
 goto :fin
 
 :lancer
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" %*
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" %*
 
 :fin

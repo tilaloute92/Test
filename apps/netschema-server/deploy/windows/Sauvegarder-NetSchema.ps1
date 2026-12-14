@@ -1,4 +1,4 @@
-<#
+﻿<#
     .SYNOPSIS
     Sauvegarde le dossier de données de NetSchema.
 
@@ -45,7 +45,8 @@ param(
     [int]$Garder = 14,
     [switch]$Planifier,
     [string]$Heure = '21:40',
-    [string]$NomTache = 'NetSchema - sauvegarde'
+    [string]$NomTache = 'NetSchema - sauvegarde',
+    [string]$InstallDir = 'C:\Apps\NetSchema'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,13 +55,76 @@ function Ok([string]$t) { Write-Host "    $t" -ForegroundColor Green }
 function Etape([string]$t) { Write-Host "  → $t" -ForegroundColor Cyan }
 function Avert([string]$t) { Write-Host "    $t" -ForegroundColor Yellow }
 
+function Test-DroitEcriture {
+    <# Vrai si ce masque de droits permet de modifier un dossier ou ce qu'il contient. #>
+    param([long]$Droits)
+    # Écrire 0x2, ajouter 0x4, attributs étendus 0x10, supprimer un enfant 0x40, attributs
+    # 0x100, supprimer 0x10000, changer les droits 0x40000, prendre possession 0x80000, et les
+    # droits génériques « tout » 0x10000000 et « écriture » 0x40000000.
+    $masque = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    return (($Droits -band $masque) -ne 0)
+}
+
+function Test-DossierReserve {
+    <#
+        Vrai si seuls le système et les administrateurs peuvent modifier ce dossier.
+
+        Une tâche planifiée sous le compte système exécute ce qu'on lui désigne avec tous les
+        droits. Si le fichier désigné se trouve dans un dossier qu'un autre compte peut
+        modifier — un dossier de téléchargement, un dossier créé à la racine du disque —, ce
+        compte n'a qu'à le remplacer pour devenir administrateur de la machine.
+
+        Comptes admis en écriture : système (S-1-5-18), administrateurs (S-1-5-32-544),
+        installeur de Windows, et « créateur propriétaire » qui ne désigne personne en soi.
+    #>
+    param([string]$Dossier)
+    $surs = @('S-1-5-18', 'S-1-5-32-544', 'S-1-3-0',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    try {
+        $type = [Security.Principal.SecurityIdentifier]
+        $acl = Get-Acl -LiteralPath $Dossier
+        if ($surs -notcontains $acl.GetOwner($type).Value) { return $false }
+        foreach ($regle in $acl.GetAccessRules($true, $true, $type)) {
+            if ("$($regle.AccessControlType)" -ne 'Allow') { continue }
+            if ($surs -contains $regle.IdentityReference.Value) { continue }
+            if (Test-DroitEcriture ([long][int]$regle.FileSystemRights)) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+
+function Chemin-Protege {
+    <#
+        Le chemin à donner à la tâche planifiée : celui qu'on lui propose s'il est dans un
+        dossier réservé, sinon la copie que l'installation a placée dans le dossier de
+        NetSchema, sinon rien.
+    #>
+    param([string]$Chemin, [string]$Copie)
+    if ($Chemin -and (Test-DossierReserve (Split-Path -Parent $Chemin))) { return $Chemin }
+    if ($Copie -and (Test-Path $Copie) -and (Test-DossierReserve (Split-Path -Parent $Copie))) { return $Copie }
+    return $null
+}
+
 if ($Planifier) {
     # La tâche rappelle ce script avec les mêmes paramètres, sans -Planifier : c'est le
     # même code qui tourne à la main et tous les soirs, donc rien qui diverge en silence.
-    $script = $MyInvocation.MyCommand.Path
+    $script = Chemin-Protege -Chemin $MyInvocation.MyCommand.Path -Copie (Join-Path $InstallDir 'Sauvegarder-NetSchema.ps1')
+    if (-not $script) {
+        throw @"
+La tâche planifiée tourne sous le compte système : elle ne peut pas pointer vers un script que
+d'autres comptes de la machine pourraient modifier, et c'est le cas du dossier où se trouve
+celui-ci.
+
+Relancez 1-Installer.cmd : il copie les scripts dans $InstallDir, réservé aux administrateurs.
+Lancez ensuite la copie qui s'y trouve :
+  $InstallDir\Sauvegarder-NetSchema.ps1 -Destination <dossier> -Planifier
+"@
+    }
+    if ($script -ne $MyInvocation.MyCommand.Path) { Ok "La tâche utilisera la copie protégée : $script" }
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" " +
                  "-DataDir `"$DataDir`" -Destination `"$Destination`" -Garder $Garder"
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
     $declencheur = New-ScheduledTaskTrigger -Daily -At $Heure
     $reglages = New-ScheduledTaskSettingsSet -StartWhenAvailable `
         -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `
@@ -76,16 +140,34 @@ if ($Planifier) {
 if (-not (Test-Path $DataDir)) { throw "Dossier de données introuvable : $DataDir" }
 
 Etape "Sauvegarde de $DataDir"
+$icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+$reserve = @('/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+$nouvelle = -not (Test-Path $Destination)
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+# Une archive contient les comptes (mots de passe hachés), le secret des séances et la clé du
+# certificat : qui la lit peut se faire passer pour le serveur ou pour un utilisateur.
+if ($nouvelle -and $Destination -notmatch '^\\\\') {
+    & $icacls $Destination @reserve | Out-Null
+    Ok "Dossier de sauvegarde créé, réservé aux administrateurs : $Destination"
+} else {
+    Avert "Les archives contiennent les comptes et la clé du certificat : vérifiez que"
+    Avert "$Destination n'est lisible que par les administrateurs."
+}
 
 $horodatage = Get-Date -Format 'yyyyMMdd-HHmmss'
 $archive = Join-Path $Destination "netschema-$horodatage.zip"
 
 # Copie intermédiaire : Compress-Archive échoue sur un fichier ouvert par le service, ce
 # qui arrive sur le journal. On copie d'abord, on compresse ensuite.
-$provisoire = Join-Path $env:TEMP "netschema-sauvegarde-$horodatage"
+#
+# Le dossier provisoire porte un nom qu'on ne peut pas deviner, il est créé ici (la création
+# échoue s'il existe déjà) et réservé aussitôt. Avec un nom prévisible dans le dossier
+# temporaire commun, un autre compte pouvait le préparer à l'avance et y recevoir la copie.
+$provisoire = Join-Path $env:TEMP ('netschema-sauvegarde-' + [guid]::NewGuid().ToString('N'))
 try {
-    Copy-Item $DataDir $provisoire -Recurse -Force -ErrorAction Stop
+    New-Item -ItemType Directory -Path $provisoire -ErrorAction Stop | Out-Null
+    & $icacls $provisoire @reserve | Out-Null
+    Copy-Item (Join-Path $DataDir '*') $provisoire -Recurse -Force -ErrorAction Stop
     Compress-Archive -Path (Join-Path $provisoire '*') -DestinationPath $archive -Force
 } finally {
     if (Test-Path $provisoire) { Remove-Item $provisoire -Recurse -Force -ErrorAction SilentlyContinue }
