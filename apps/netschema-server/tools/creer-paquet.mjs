@@ -42,8 +42,9 @@ cpSync(join(racineServeur, 'tools'), join(etape, 'serveur/tools'), { recursive: 
 for (const fichier of ['package.json', 'package-lock.json']) {
   cpSync(join(racineServeur, fichier), join(etape, 'serveur', fichier))
 }
-// Le script de fabrication n'a rien à faire dans le paquet livré.
+// Le script de fabrication et les essais n'ont rien à faire dans le paquet livré.
 rmSync(join(etape, 'serveur/tools/creer-paquet.mjs'), { force: true })
+rmSync(join(etape, 'serveur/tools/tests'), { recursive: true, force: true })
 
 /*
   Le collecteur voyage avec le serveur.
