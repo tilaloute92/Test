@@ -17,6 +17,9 @@ import { Inspector } from './components/Inspector'
 import { PageTabs } from './components/PageTabs'
 import { Palette } from './components/Palette'
 import { Toolbar } from './components/Toolbar'
+import { BarreSelection } from './components/refonte/BarreSelection'
+import { Bibliotheque } from './components/refonte/Bibliotheque'
+import { Proprietes } from './components/refonte/Proprietes'
 import { LoginView } from './components/LoginView'
 import { ProjectsDialog } from './components/ProjectsDialog'
 import { UsersDialog } from './components/UsersDialog'
@@ -297,19 +300,21 @@ export default function App() {
 
   const plan = (
     <div className="flex min-h-0 flex-1">
-      {paletteOpen && <Palette />}
+      {/* La nouvelle interface a sa bibliothèque et son panneau de propriétés. */}
+      {paletteOpen && (interfaceUi === 'nouvelle' ? <Bibliotheque /> : <Palette />)}
       {/* Bandeau replié : une languette le ramène, sans avoir à retrouver le bouton. */}
       {!paletteOpen && (
         <Languette cote="gauche" onClick={() => useDiagram.getState().setPanelOpen('palette', true)} />
       )}
-      <main className="min-w-0 flex-1">
+      <main className="relative min-w-0 flex-1">
+        {interfaceUi === 'nouvelle' && <BarreSelection />}
         {/* La clé : changer d'apparence refait tous les tracés, d'un coup et sans reste. */}
         <Canvas key={apparence} svgRef={svgRef} />
       </main>
       {!inspectorOpen && (
         <Languette cote="droite" onClick={() => useDiagram.getState().setPanelOpen('inspecteur', true)} />
       )}
-      {inspectorOpen && <Inspector />}
+      {inspectorOpen && (interfaceUi === 'nouvelle' ? <Proprietes /> : <Inspector />)}
     </div>
   )
 

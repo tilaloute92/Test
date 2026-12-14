@@ -46,7 +46,7 @@ import type {
 /** Tableau vide partagé : une constante, pour que le sélecteur rende toujours la même valeur. */
 const SANS_VLAN: VlanDef[] = []
 
-export function deviceOptions() {
+function deviceOptions() {
   return allDevices()
     .sort((a, b) => a.family.localeCompare(b.family) || a.label.localeCompare(b.label))
     .map((device) => ({ value: device.id, label: `${device.label} — ${device.family}` }))
@@ -57,12 +57,12 @@ const LINK_OPTIONS = (Object.keys(LINKS) as LinkKind[]).map((kind) => ({
   label: LINKS[kind].label,
 }))
 
-export const ROLE_OPTIONS = (Object.keys(ROLES) as HaRole[]).map((role) => ({
+const ROLE_OPTIONS = (Object.keys(ROLES) as HaRole[]).map((role) => ({
   value: role,
   label: ROLES[role].label,
 }))
 
-export const RANK_OPTIONS = [
+const RANK_OPTIONS = [
   { value: 'auto', label: 'Automatique (selon le type)' },
   ...Object.entries(LAYER_LABELS).map(([rank, label]) => ({ value: rank, label: `${rank} — ${label}` })),
 ]
@@ -384,7 +384,7 @@ export function AnnotationForm({ annotation }: { annotation: Annotation }) {
   )
 }
 
-function NodeForm({ node }: { node: NetNode }) {
+export function NodeForm({ node }: { node: NetNode }) {
   const update = useDiagram((s) => s.updateNode)
   const set = (patch: Partial<NetNode>) => update(node.id, patch)
 
@@ -480,7 +480,7 @@ function NodeForm({ node }: { node: NetNode }) {
  * devant. Ces quatre boutons sont le seul moyen de trancher quand deux boîtes se
  * chevauchent — un équipement posé sur un cadre, une grappe dense, un plan de salle serré.
  */
-export function ZOrderRow({ ids }: { ids: string[] }) {
+function ZOrderRow({ ids }: { ids: string[] }) {
   const reorderNodes = useDiagram((s) => s.reorderNodes)
   const buttons: { where: ZOrder; label: string; title: string }[] = [
     { where: 'front', label: 'Premier plan', title: 'Passer devant tout le reste (Ctrl+Maj+F)' },
@@ -520,7 +520,7 @@ export function ZOrderRow({ ids }: { ids: string[] }) {
  * efface le choix plutôt que d'inscrire le rose dans le document, pour qu'un schéma où l'on
  * n'a rien décidé reste identique à ce qu'il était.
  */
-export function CouleurGrappeField({ cluster }: { cluster: string }) {
+function CouleurGrappeField({ cluster }: { cluster: string }) {
   const couleurs = useDiagram((s) => s.diagram.clusterColors)
   const setClusterColor = useDiagram((s) => s.setClusterColor)
   const actuelle = couleurGrappe(cluster, couleurs)
@@ -570,7 +570,7 @@ export function CouleurGrappeField({ cluster }: { cluster: string }) {
   )
 }
 
-export function MecanismeHaField({ node, onChange }: { node: NetNode; onChange: (id: string) => void }) {
+function MecanismeHaField({ node, onChange }: { node: NetNode; onChange: (id: string) => void }) {
   const constructeur = constructeurDe(node.vendor, node.model)
   const { propres, normalises, autres } = useMemo(
     () => mecanismesPour(node.kind, constructeur),
@@ -757,7 +757,7 @@ export function MultiNodeForm({ nodes }: { nodes: NetNode[] }) {
  * et décalés d'un pas, et une rangée de six switches se répartit mal à l'œil. Ce sont les
  * boutons qu'on cherche dans tout outil de dessin.
  */
-export function AlignRow({ ids }: { ids: string[] }) {
+function AlignRow({ ids }: { ids: string[] }) {
   const alignNodes = useDiagram((s) => s.alignNodes)
   const distributeNodes = useDiagram((s) => s.distributeNodes)
   const bouton =

@@ -47,6 +47,44 @@ d'installation Windows. Elle apparaît dans la barre de modules (`NETSCHEMA v1.1
 l'en-tête du guide, au pied du dossier technique et de la page interactive exportée, et dans
 le fichier JSON enregistré — un schéma qui circule porte ainsi la version qui l'a produit.
 
+## Deux interfaces
+
+L'application s'ouvre dans l'interface **classique**. Une **nouvelle interface**, à l'essai,
+range les mêmes fonctions autrement : une navigation à gauche (accueil, schéma, inventaire,
+baies, flux, découverte, dossier), un accueil qui résume l'état du parc, une fiche par
+équipement. On y entre par le bouton **Nouvelle interface · aperçu** de la barre de modules,
+on en revient par le lien **Interface classique** au pied de la navigation ; le choix se
+retient sur le poste, et une adresse peut l'imposer (`?interface=nouvelle`,
+`?interface=classique`). Les deux lisent et écrivent les mêmes schémas.
+
+### L'éditeur de la nouvelle interface
+
+Le plan est encadré par deux panneaux repliables, et tout ce qui agit sur lui tient en une
+ligne au-dessus et une ligne au-dessous.
+
+- **Bibliothèque** (à gauche) — trois volets. *Équipements* : le catalogue par famille, une
+  recherche par nom ou par mot-clé (« k8s », « sd-wan », « pare-feu »), les types posés
+  récemment en tête ;
+  un clic pose l'équipement, un glisser le pose où l'on veut. Les tuiles reprennent
+  l'apparence du plan : pictogrammes en cartes, silhouettes en symboles. *Modèles* : des
+  architectures prêtes à adapter. *Légende* : ce que veulent dire les traits des liaisons.
+- **Propriétés** (à droite) — quatre volets. *Sélection* : la fiche de ce qui est sélectionné,
+  ouverte d'elle-même quand on clique un équipement, une liaison ou une note. *Schéma* : mise
+  en page, lisibilité, document. *Analyse* : haute disponibilité, niveaux 2 et 3, impact
+  d'une panne — la pastille compte les constats critiques. *Catalogue* : les lots de types.
+- **Affichage** (barre du haut) — un seul menu pour ce qu'on voit : mettre en avant un VLAN,
+  une couche ou un niveau de détail, et cocher ce qui s'écrit sur le plan (adresses, débits,
+  cadres de site, grille, légende…). Le bouton compte les filtres actifs ; *Tout afficher*
+  les retire.
+- **Barre d'actions** — elle apparaît en haut du plan avec la sélection et ne propose que ce
+  qui a un sens pour elle : relier, dupliquer, dupliquer en série, figer la position, ouvrir
+  la fiche, marquer une liaison de secours, supprimer. Schéma verrouillé, les actions qui
+  modifient restent visibles mais grisées.
+- **Dock** (en bas) — les outils de dessin (sélection, liaison, note, cadre, flèche), le
+  rangement, le zoom, et la ligne de commande de l'assistant.
+
+Les raccourcis clavier sont ceux de l'interface classique.
+
 ## Le « semi-automatisé » en pratique
 
 Le placement automatique (`src/lib/layout.ts`) fait le gros du travail :

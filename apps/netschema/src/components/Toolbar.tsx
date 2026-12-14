@@ -1,3 +1,4 @@
+import { MenuAffichage } from './refonte/MenuAffichage'
 import { VUES_LOGIQUES, type VueLogique } from '../lib/vlanViews'
 import { useMemo, useRef } from 'react'
 import { Btn, Menu, MenuItem, MenuSeparator } from './ui'
@@ -109,7 +110,8 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
           </Btn>
         </>
       )}
-      {(!compact || hasSelection) && (
+      {/* En compact, la sélection a sa propre barre d'actions, posée sur le plan. */}
+      {!compact && (
         <>
           <Btn
             onClick={() => {
@@ -326,6 +328,11 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
         </select>
       )}
 
+      {/* En compact, tout ce qui règle ce qu'on voit tient dans un seul menu. */}
+      {compact ? (
+        <MenuAffichage />
+      ) : (
+        <>
       {/*
         Projecteur VLAN : disponible dans toutes les vues, parce que la question « par où
         passe ce VLAN ? » se pose aussi bien sur le plan physique que sur le plan logique.
@@ -376,6 +383,8 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
         <option value="no-endpoints">Sans les postes</option>
         <option value="summary">Synthèse</option>
       </select>
+        </>
+      )}
 
       <div className="ml-auto flex items-center gap-2">
         <Btn
