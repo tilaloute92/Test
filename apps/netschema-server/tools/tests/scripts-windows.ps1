@@ -145,6 +145,118 @@ Verifier 'avec l''encodage posé par l''installateur, il arrive entier' ($enUtf8
 $pose = $arbres['Installer-NetSchema.ps1'].Extent.Text
 Verifier 'l''installateur pose bien cet encodage avant de transmettre le mot de passe' ($pose -match '\$OutputEncoding = New-Object Text\.UTF8Encoding \$false\s+\$sortie = \$a \| & node')
 
+# Fichiers déposés par l'exploitant (logos, images des types) : gardés d'une version à l'autre.
+Charger 'Installer-NetSchema.ps1' @('Test-Lien', 'Retirer-Liens', 'Test-FichierDepose', 'Test-TableDeposee', 'Abriter-FichiersDeposes', 'Rendre-FichiersDeposes')
+foreach ($nom in @('index.json', 'INDEX.JSON', 'pare-feu.png', 'Routeur_2.SVG', 'photo.jpeg', 'a.webp')) {
+    Verifier "fichier déposé reconnu : $nom" (Test-FichierDepose $nom)
+}
+foreach ($nom in @('', 'piege.js', 'page.html', 'index.json.bak', 'nom avec espace.png', '.cache.png', 'a..png', 'LISEZ-MOI.txt', 'image.png.exe', 'web.config')) {
+    Verifier "fichier écarté : « $nom »" (-not (Test-FichierDepose $nom))
+}
+$depot = Join-Path ([IO.Path]::GetTempPath()) ("netschema-depot-" + [guid]::NewGuid().ToString('N'))
+$ecrire = { param($chemin, $texte) New-Item -ItemType Directory -Force -Path (Split-Path -Parent $chemin) | Out-Null; [IO.File]::WriteAllText($chemin, $texte) }
+$lire = { param($chemin) if (Test-Path -LiteralPath $chemin) { [IO.File]::ReadAllText($chemin) } else { $null } }
+try {
+    $web = Join-Path (Join-Path $depot 'installe') 'web'
+    $abri = Join-Path (Join-Path $depot 'installe') '_fichiers-deposes'
+    $source = Join-Path $depot 'paquet'
+    $dehors = Join-Path $depot 'ailleurs'
+    $exemple = '{ "_commentaire": "exemple livré", "_exemple_a_activer": "exemple.svg" }'
+    # L'installation en place : ce que la version précédente a livré, et ce que l'exploitant a déposé.
+    & $ecrire (Join-Path $web 'index.html') 'ancienne interface'
+    & $ecrire (Join-Path $web 'assets/ancien.js') 'ancien script'
+    & $ecrire (Join-Path $web 'logos/index.json') '{ "Cisco": "cisco.svg" }'
+    & $ecrire (Join-Path $web 'logos/cisco.svg') 'logo déposé'
+    & $ecrire (Join-Path $web 'logos/exemple-cisco.svg') 'ancien exemple'
+    & $ecrire (Join-Path $web 'logos/LISEZ-MOI.txt') 'ancienne notice'
+    & $ecrire (Join-Path $web 'logos/piege.js') 'alert(1)'
+    & $ecrire (Join-Path $web 'logos/sous/dedans.png') 'image dans un sous-dossier'
+    & $ecrire (Join-Path $web 'symboles/index.json') $exemple
+    & $ecrire (Join-Path $web 'symboles/pare-feu.png') 'image déposée'
+    & $ecrire (Join-Path $web 'symboles/nom avec espace.png') 'nom que l''application ne charge pas'
+    & $ecrire (Join-Path $dehors 'precieux.txt') 'à ne pas toucher'
+    & $ecrire (Join-Path $dehors 'secret.png') 'fichier d''un autre dossier'
+    # La nouvelle version.
+    & $ecrire (Join-Path $source 'index.html') 'nouvelle interface'
+    & $ecrire (Join-Path $source 'logos/index.json') $exemple
+    & $ecrire (Join-Path $source 'logos/exemple-cisco.svg') 'nouvel exemple'
+    & $ecrire (Join-Path $source 'logos/LISEZ-MOI.txt') 'nouvelle notice'
+    & $ecrire (Join-Path $source 'symboles/index.json') $exemple
+    & $ecrire (Join-Path $source 'symboles/exemple-pare-feu.svg') 'nouvel exemple'
+
+    Verifier 'table livrée telle quelle : pas « remplie »' (-not (Test-TableDeposee (Join-Path $web 'symboles/index.json')))
+    Verifier 'table avec une entrée : remplie' (Test-TableDeposee (Join-Path $web 'logos/index.json'))
+    & $ecrire (Join-Path $depot 'lot.json') '{ "format": "netschema-images-types", "version": 1, "images": {} }'
+    Verifier 'lot exporté déposé comme table : remplie' (Test-TableDeposee (Join-Path $depot 'lot.json'))
+    & $ecrire (Join-Path $depot 'abimee.json') '{ "Pare-feu": "pare-feu.png", '
+    Verifier 'table illisible : gardée dans le doute' (Test-TableDeposee (Join-Path $depot 'abimee.json'))
+    & $ecrire (Join-Path $depot 'vide.json') '{}'
+    Verifier 'table vide : pas « remplie »' (-not (Test-TableDeposee (Join-Path $depot 'vide.json')))
+
+    # Des liens posés dans l'installation : ils ne sont ni suivis, ni gardés.
+    $liensPossibles = $true
+    try {
+        New-Item -ItemType SymbolicLink -Path (Join-Path $web 'vers-ailleurs') -Target $dehors -ErrorAction Stop | Out-Null
+        New-Item -ItemType SymbolicLink -Path (Join-Path $web 'symboles/lien.png') -Target (Join-Path $dehors 'secret.png') -ErrorAction Stop | Out-Null
+    } catch { $liensPossibles = $false }
+    if ($liensPossibles) {
+        Verifier 'un lien est reconnu comme tel' ((Test-Lien (Join-Path $web 'vers-ailleurs')) -and -not (Test-Lien (Join-Path $web 'logos')))
+        $retires = Retirer-Liens $web
+        Verifier 'les deux liens sont retirés' ($retires -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $web 'vers-ailleurs')) -and -not (Test-Path -LiteralPath (Join-Path $web 'symboles/lien.png'))) "($retires retirés)"
+        Verifier 'ce qu''ils désignaient est intact' ((& $lire (Join-Path $dehors 'precieux.txt')) -eq 'à ne pas toucher' -and (& $lire (Join-Path $dehors 'secret.png')) -eq 'fichier d''un autre dossier')
+        Verifier 'un second passage ne trouve plus rien' ((Retirer-Liens $web) -eq 0)
+        Verifier 'un dossier absent ne gêne pas' ((Retirer-Liens (Join-Path $depot 'absent')) -eq 0)
+    } else { Write-Output 'saute   liens symboliques impossibles à créer sur ce poste' }
+
+    # La mise à jour, comme la déroule l'installateur : abri, vidage, copie, remise en place.
+    $abrites = Abriter-FichiersDeposes -Web $web -Abri $abri
+    Verifier 'mise à l''abri : la table remplie, les deux images déposées et l''ancien exemple' ($abrites -eq 4) "($abrites fichiers)"
+    Verifier 'ni script, ni notice, ni sous-dossier, ni nom refusé, ni table d''exemple dans l''abri' (
+        @(Get-ChildItem -LiteralPath $abri -Recurse -File | ForEach-Object { $_.Name } | Sort-Object) -join ',' -eq 'cisco.svg,exemple-cisco.svg,index.json,pare-feu.png')
+    Remove-Item (Join-Path $web '*') -Recurse -Force
+    Copy-Item (Join-Path $source '*') $web -Recurse -Force
+    $rendus = Rendre-FichiersDeposes -Abri $abri -Web $web
+    Verifier 'remise en place : trois fichiers' ($rendus -eq 3) "($rendus fichiers)"
+    Verifier 'la nouvelle interface est en place, l''ancienne partie' ((& $lire (Join-Path $web 'index.html')) -eq 'nouvelle interface' -and -not (Test-Path (Join-Path $web 'assets')))
+    Verifier 'la table des logos est celle de l''exploitant' ((& $lire (Join-Path $web 'logos/index.json')) -eq '{ "Cisco": "cisco.svg" }')
+    Verifier 'le logo déposé est revenu' ((& $lire (Join-Path $web 'logos/cisco.svg')) -eq 'logo déposé')
+    Verifier 'l''image de type déposée est revenue' ((& $lire (Join-Path $web 'symboles/pare-feu.png')) -eq 'image déposée')
+    Verifier 'un fichier livré par la nouvelle version l''emporte sur l''ancien' ((& $lire (Join-Path $web 'logos/exemple-cisco.svg')) -eq 'nouvel exemple' -and (& $lire (Join-Path $web 'logos/LISEZ-MOI.txt')) -eq 'nouvelle notice')
+    Verifier 'la table d''exemple non remplie est remplacée par la nouvelle' ((& $lire (Join-Path $web 'symboles/index.json')) -eq $exemple)
+    Verifier 'le script déposé, le sous-dossier et le nom refusé ont disparu' (
+        -not (Test-Path (Join-Path $web 'logos/piege.js')) -and -not (Test-Path (Join-Path $web 'logos/sous')) -and -not (Test-Path -LiteralPath (Join-Path $web 'symboles/nom avec espace.png')))
+    Verifier 'l''abri est supprimé' (-not (Test-Path -LiteralPath $abri))
+
+    # Mise à jour interrompue après le vidage : l'abri est resté, l'interface est vide.
+    [void](Abriter-FichiersDeposes -Web $web -Abri $abri)
+    Remove-Item (Join-Path $web '*') -Recurse -Force
+    $encore = Abriter-FichiersDeposes -Web $web -Abri $abri
+    Verifier 'relance après interruption : l''abri resté n''est pas effacé' ($encore -eq 0 -and (Test-Path -LiteralPath (Join-Path $abri 'symboles/pare-feu.png')))
+    Copy-Item (Join-Path $source '*') $web -Recurse -Force
+    $rendus = Rendre-FichiersDeposes -Abri $abri -Web $web
+    Verifier 'relance après interruption : les fichiers déposés reviennent' ($rendus -eq 3 -and (& $lire (Join-Path $web 'symboles/pare-feu.png')) -eq 'image déposée' -and (& $lire (Join-Path $web 'logos/index.json')) -eq '{ "Cisco": "cisco.svg" }')
+
+    # Un abri préparé par un autre : seuls des fichiers aux noms admis en sortent.
+    & $ecrire (Join-Path $abri 'symboles/piege.js') 'alert(1)'
+    & $ecrire (Join-Path $abri 'autre/index.html') 'page'
+    & $ecrire (Join-Path $abri 'symboles/sous/image.png') 'x'
+    $rendus = Rendre-FichiersDeposes -Abri $abri -Web $web
+    Verifier 'd''un abri préparé par un autre, rien d''exécutable ne sort' ($rendus -eq 0 -and -not (Test-Path (Join-Path $web 'symboles/piege.js')) -and -not (Test-Path (Join-Path $web 'autre')) -and -not (Test-Path (Join-Path $web 'symboles/sous')))
+    if ($liensPossibles) {
+        New-Item -ItemType SymbolicLink -Path $abri -Target $dehors | Out-Null
+        Verifier 'un abri qui est un lien n''est ni lu ni rempli' ((Rendre-FichiersDeposes -Abri $abri -Web $web) -eq 0 -and (Abriter-FichiersDeposes -Web $web -Abri $abri) -eq 0 -and -not (Test-Path (Join-Path $dehors 'logos')))
+        Verifier 'et il est retiré sans toucher à sa cible' ((Retirer-Liens $abri) -eq 1 -and (& $lire (Join-Path $dehors 'precieux.txt')) -eq 'à ne pas toucher')
+    }
+    & $ecrire (Join-Path $depot 'neuf/logos/index.json') $exemple
+    & $ecrire (Join-Path $depot 'neuf/logos/LISEZ-MOI.txt') 'notice'
+    Verifier 'sans rien de déposé, rien n''est mis à l''abri' ((Abriter-FichiersDeposes -Web (Join-Path $depot 'neuf') -Abri (Join-Path $depot 'abri-vide')) -eq 0 -and -not (Test-Path (Join-Path $depot 'abri-vide')))
+} finally { Remove-Item $depot -Recurse -Force -ErrorAction SilentlyContinue }
+$pose = $arbres['Installer-NetSchema.ps1'].Extent.Text
+$ordre = @('Abriter-FichiersDeposes -Web', "Remove-Item (Join-Path `$InstallDir 'web\*')", "Copy-Item (Join-Path `$webSource '*')", 'Rendre-FichiersDeposes -Abri') | ForEach-Object { $pose.LastIndexOf($_) }
+Verifier 'l''installateur abrite, vide, copie puis remet, dans cet ordre' (($ordre -notcontains -1) -and $ordre[0] -lt $ordre[1] -and $ordre[1] -lt $ordre[2] -and $ordre[2] -lt $ordre[3]) "($($ordre -join ', '))"
+Verifier 'il ne garde des fichiers que lors d''une mise à jour' ($pose -match 'if \(\$dejaInstalle\) \{ \[void\]\(Abriter-FichiersDeposes')
+Verifier 'il refuse un dossier d''installation qui est un lien' ($pose -match 'if \(Test-Lien \$InstallDir\) \{\s+throw')
+
 Write-Output ''
 Write-Output ("{0} échec(s)" -f $script:echecs)
 exit $script:echecs

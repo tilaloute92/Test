@@ -258,6 +258,134 @@ function Reserver-Dossier {
     return $reussi
 }
 
+function Test-Lien {
+    <#
+        Vrai si ce chemin est un lien (jonction, lien symbolique, point de montage) plutôt
+        qu'un vrai fichier ou dossier. Un lien posé là par un autre compte ferait agir
+        l'installation, qui tourne en administrateur, sur le dossier qu'il désigne.
+    #>
+    param([string]$Chemin)
+    try {
+        $element = Get-Item -LiteralPath $Chemin -Force -ErrorAction Stop
+        return [bool]($element.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    } catch { return $false }
+}
+
+function Retirer-Liens {
+    <#
+        Retire les liens trouvés dans ce dossier, sans jamais les suivre : le lien disparaît,
+        ce qu'il désigne n'est pas touché. À faire avant de vider un dossier : selon la
+        version de PowerShell, une suppression récursive traverse les jonctions et efface le
+        contenu du dossier visé. Rend le nombre de liens retirés.
+    #>
+    param([string]$Chemin)
+    $retires = 0
+    if (-not (Test-Path -LiteralPath $Chemin)) { return 0 }
+    $racine = Get-Item -LiteralPath $Chemin -Force
+    if ($racine.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        # Suppression non récursive : c'est le lien lui-même qui part.
+        try {
+            if ($racine.PSIsContainer) { [IO.Directory]::Delete($racine.FullName, $false) } else { [IO.File]::Delete($racine.FullName) }
+            return 1
+        } catch { return 0 }
+    }
+    if (-not $racine.PSIsContainer) { return 0 }
+    foreach ($element in @(Get-ChildItem -LiteralPath $racine.FullName -Force -ErrorAction SilentlyContinue)) {
+        if (($element.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $element.PSIsContainer) {
+            $retires += (Retirer-Liens $element.FullName)
+        }
+    }
+    return $retires
+}
+
+function Test-FichierDepose {
+    <#
+        Vrai pour un fichier que l'exploitant a pu déposer dans « logos » ou « symboles » :
+        la table index.json, ou une image au nom simple. C'est la règle de l'application, qui
+        ne charge rien d'autre de ces dossiers.
+    #>
+    param([string]$Nom)
+    if (-not $Nom -or $Nom.Contains('..')) { return $false }
+    if ($Nom -ieq 'index.json') { return $true }
+    return ($Nom -match '^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(svg|png|jpe?g|webp|gif)$')
+}
+
+function Test-TableDeposee {
+    <#
+        Vrai si cette table index.json a été remplie : au moins une entrée qui ne soit pas un
+        commentaire (les clés du fichier livré commencent par « _ »). Dans le doute — fichier
+        volumineux, illisible — elle est tenue pour remplie : on ne jette pas le travail de
+        l'exploitant.
+    #>
+    param([string]$Chemin)
+    try {
+        if ((Get-Item -LiteralPath $Chemin -Force).Length -gt 65536) { return $true }
+        $table = Get-Content -LiteralPath $Chemin -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -eq $table) { return $true }
+        foreach ($propriete in $table.PSObject.Properties) {
+            if (-not $propriete.Name.StartsWith('_')) { return $true }
+        }
+        return $false
+    } catch { return $true }
+}
+
+function Abriter-FichiersDeposes {
+    <#
+        Avant de vider l'interface : copie dans un abri ce que l'exploitant a déposé dans
+        « logos » (logos des constructeurs) et « symboles » (images des types). Ne sont pris
+        que la table index.json, si elle a été remplie, et les images au nom simple posées
+        directement dans ces deux dossiers : ni sous-dossier, ni lien, ni autre fichier.
+
+        Un abri resté d'une mise à jour interrompue est complété, pas effacé : il porte
+        peut-être les seuls exemplaires. Rend le nombre de fichiers mis à l'abri.
+    #>
+    param([string]$Web, [string]$Abri, [string[]]$Dossiers = @('logos', 'symboles'))
+    $nombre = 0
+    if (Test-Lien $Abri) { return 0 }
+    foreach ($nom in $Dossiers) {
+        $dossier = Join-Path $Web $nom
+        if (-not (Test-Path -LiteralPath $dossier -PathType Container) -or (Test-Lien $dossier)) { continue }
+        foreach ($fichier in @(Get-ChildItem -LiteralPath $dossier -File -Force -ErrorAction SilentlyContinue)) {
+            if ($fichier.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if (-not (Test-FichierDepose $fichier.Name)) { continue }
+            if ($fichier.Name -ieq 'index.json' -and -not (Test-TableDeposee $fichier.FullName)) { continue }
+            $vers = Join-Path $Abri $nom
+            New-Item -ItemType Directory -Force -Path $vers | Out-Null
+            Copy-Item -LiteralPath $fichier.FullName -Destination (Join-Path $vers $fichier.Name) -Force
+            $nombre += 1
+        }
+    }
+    return $nombre
+}
+
+function Rendre-FichiersDeposes {
+    <#
+        Après la copie de la nouvelle interface : remet en place les fichiers de l'abri, puis
+        le supprime. Un fichier que la nouvelle version livre sous le même nom l'emporte —
+        sauf la table index.json, qui est celle de l'exploitant. Les règles de nom de la
+        mise à l'abri sont appliquées de nouveau. Rend le nombre de fichiers remis.
+    #>
+    param([string]$Abri, [string]$Web, [string[]]$Dossiers = @('logos', 'symboles'))
+    $nombre = 0
+    if (-not (Test-Path -LiteralPath $Abri -PathType Container) -or (Test-Lien $Abri)) { return 0 }
+    foreach ($nom in $Dossiers) {
+        $depuis = Join-Path $Abri $nom
+        if (-not (Test-Path -LiteralPath $depuis -PathType Container) -or (Test-Lien $depuis)) { continue }
+        $vers = Join-Path $Web $nom
+        New-Item -ItemType Directory -Force -Path $vers | Out-Null
+        foreach ($fichier in @(Get-ChildItem -LiteralPath $depuis -File -Force -ErrorAction SilentlyContinue)) {
+            if ($fichier.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if (-not (Test-FichierDepose $fichier.Name)) { continue }
+            $cible = Join-Path $vers $fichier.Name
+            if ($fichier.Name -ine 'index.json' -and (Test-Path -LiteralPath $cible)) { continue }
+            Copy-Item -LiteralPath $fichier.FullName -Destination $cible -Force
+            $nombre += 1
+        }
+    }
+    Remove-Item -LiteralPath $Abri -Recurse -Force -ErrorAction SilentlyContinue
+    return $nombre
+}
+
 function Masquer-Secret {
     <#
         Une ligne de configuration, sa valeur masquée si le nom annonce un secret. Le rapport
@@ -528,11 +656,23 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
 
     # ── 3. Copie ──────────────────────────────────────────────────────────────
     Titre '3/8  Installation des fichiers'
-    if ((Etat-Service) -ne 'absent') {
+    # Mise à jour ou première installation : seule une mise à jour conserve des fichiers.
+    $dejaInstalle = (Etat-Service) -ne 'absent'
+    if ($dejaInstalle) {
         Info 'Arrêt du service en place…'
         Arreter-Service
         Start-Sleep -Seconds 2
     }
+    # Un lien à la place du dossier ferait verrouiller, vider puis remplir le dossier qu'il désigne.
+    if (Test-Lien $InstallDir) {
+        throw ("$InstallDir est un lien vers un autre dossier, pas un dossier. L'installation s'arrête : " +
+            "elle agirait sur le dossier visé. Supprimez ce lien, ou indiquez un autre emplacement avec -InstallDir.")
+    }
+    # Ce qui va être vidé puis rempli. Les liens en sont retirés avant le verrouillage, puis
+    # de nouveau après : entre les deux, le dossier n'est pas encore réservé.
+    $aVider = @('web', 'dist', 'node_modules', 'tools', 'collector', '_fichiers-deposes')
+    $liens = 0
+    foreach ($ancien in $aVider) { $liens += (Retirer-Liens (Join-Path $InstallDir $ancien)) }
     New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $InstallDir 'web'), $DataDir | Out-Null
 
     # Verrouillage avant toute copie : rien de ce qui suit ne doit pouvoir être remplacé par
@@ -548,6 +688,20 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
     if ((Split-Path -Leaf $racineDonnees) -ieq 'NetSchema') { Reserver-Dossier -Chemin $racineDonnees | Out-Null }
     Reserver-Dossier -Chemin (Join-Path $racineDonnees 'logs') | Out-Null
 
+    foreach ($ancien in $aVider) { $liens += (Retirer-Liens (Join-Path $InstallDir $ancien)) }
+    if ($liens -gt 0) {
+        Avert "$liens lien(s) vers d'autres dossiers trouvé(s) dans $InstallDir et retiré(s) ; ce qu'ils désignaient n'a pas été touché."
+    }
+
+    # Ce que vous avez déposé dans web\logos (logos des constructeurs) et web\symboles (images
+    # des types) survit à une mise à jour — et à elle seule : avant la première installation,
+    # le dossier n'était pas encore réservé aux administrateurs, et ce qui s'y trouve n'est
+    # pas forcément de vous.
+    $webInstalle = Join-Path $InstallDir 'web'
+    $abri = Join-Path $InstallDir '_fichiers-deposes'
+    if ($dejaInstalle) { [void](Abriter-FichiersDeposes -Web $webInstalle -Abri $abri) }
+    else { Remove-Item -LiteralPath $abri -Recurse -Force -ErrorAction SilentlyContinue }
+
     # On vide l'ancien contenu : une mise à jour ne doit laisser traîner ni les fichiers d'une
     # version précédente, ni un fichier déposé là par quelqu'un d'autre. Les données et la
     # configuration, elles, ne sont pas touchées.
@@ -556,6 +710,8 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
         Remove-Item (Join-Path $InstallDir $ancien) -Recurse -Force -ErrorAction SilentlyContinue
     }
     Copy-Item (Join-Path $webSource '*') (Join-Path $InstallDir 'web') -Recurse -Force
+    $rendus = Rendre-FichiersDeposes -Abri $abri -Web $webInstalle
+    if ($rendus -gt 0) { Ok "$rendus fichier(s) déposé(s) dans web\logos et web\symboles : conservé(s)." }
     foreach ($element in @('dist', 'node_modules', 'package.json', 'tools')) {
         $depuis = Join-Path $serveurSource $element
         if (Test-Path $depuis) { Copy-Item $depuis $InstallDir -Recurse -Force }

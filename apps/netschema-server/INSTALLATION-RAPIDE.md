@@ -123,6 +123,10 @@ node tools\netschema-user.mjs passwd mdupont
 
 Rôles : `lecteur` consulte, `editeur` modifie, `admin` gère les comptes.
 
+Mise à jour : extraire le nouveau paquet et relancer `1-Installer.cmd`. Schémas, comptes et
+configuration sont conservés, ainsi que les logos et les images de types déposés dans
+`C:\Apps\NetSchema\web\logos` et `C:\Apps\NetSchema\web\symboles`.
+
 Désinstallation : `.\Installer-NetSchema.ps1 -Desinstaller` — les données sont conservées.
 
 Pour tout le reste (IIS, sauvegarde, mise à jour, journal d'audit), voir

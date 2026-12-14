@@ -232,6 +232,11 @@ reprend la propriété du dossier, remet ses droits à plat et remplace entière
 
 Pour vérifier : `icacls C:\Apps\NetSchema` ne doit lister que `SYSTEM`, les administrateurs
 (`F`) et les utilisateurs (`RX`).
+
+L'installeur ne suit pas les liens : il s'arrête si `C:\Apps\NetSchema` est lui-même un lien
+(jonction, lien symbolique) vers un autre dossier, et il retire ceux qu'il trouve dans ce qu'il
+s'apprête à vider, sans toucher à ce qu'ils désignent. Déposer vos logos ou vos images de types
+dans `web\logos` et `web\symboles` demande donc une session administrateur.
 - **Sans NSSM** (serveur sans Internet) — repli sur une tâche planifiée au démarrage, exécutée
   en `SYSTEM`. Utilisable, mais elle ne relance pas le serveur s'il s'arrête seul.
 
@@ -691,6 +696,13 @@ cd apps\netschema-server\deploy\windows
 Le script recompile et remplace l'installation ; `netschema.env` et le dossier de données sont
 conservés. Une sauvegarde du dossier de données avant mise à jour reste la bonne habitude.
 
+Sont conservés aussi les fichiers que vous avez déposés dans `C:\Apps\NetSchema\web\logos` et
+`C:\Apps\NetSchema\web\symboles` : la table `index.json` que vous avez remplie et les images
+(`.svg`, `.png`, `.jpg`, `.webp`, `.gif`) posées directement dans ces deux dossiers. Tout le
+reste de `web` est remplacé par la nouvelle version — un fichier ajouté à la main ailleurs, ou
+d'un autre type, ne survit pas. Désinstaller (`-Desinstaller`) supprime le dossier entier :
+gardez une copie de vos images si vous comptez réinstaller.
+
 Ce que la mise à jour de sécurité change pour les utilisateurs, une fois pour toutes :
 
 - chacun se reconnecte une fois (les séances ouvertes avant la mise à jour ne portent pas
@@ -725,7 +737,28 @@ dans `index.json` (voir le `LISEZ-MOI.txt` du même dossier) :
 ```
 
 Aucun redémarrage : les postes prennent le changement au rechargement de la page. Ces fichiers
-survivent aux mises à jour, qui ne remplacent que l'application compilée.
+survivent aux mises à jour (voir « Mise à jour »).
+
+### Images des types d'équipement
+
+En apparence « Symboles » — celle d'ouverture — chaque type d'équipement est dessiné par une
+silhouette de l'application. Pour la remplacer par vos images sur **tous les postes** (exports
+de vos gabarits de dessin, pictogrammes maison, photos du matériel), remplissez
+`C:\Apps\NetSchema\web\symboles`, de l'une des deux façons décrites dans son `LISEZ-MOI.txt` :
+
+- **le plus simple** : sur un poste, choisissez les images dans l'application (onglet
+  *Catalogue* → *Images des types*), cliquez « Exporter mes images (.json) », et déposez le
+  fichier obtenu dans ce dossier sous le nom `index.json` ;
+- ou déposez les fichiers image et déclarez-les dans `index.json` :
+
+  ```json
+  { "Pare-feu": "pare-feu.png", "Routeur": "routeur.svg" }
+  ```
+
+Aucun redémarrage là non plus, et ces fichiers survivent aux mises à jour. Un utilisateur qui
+choisit sa propre image pour un type la voit à la place de celle de l'installation, sur son
+poste seulement. Les gabarits des éditeurs de logiciels de dessin sont des œuvres protégées :
+n'y déposez que des images que vous avez le droit d'utiliser.
 
 ### Journal d'audit
 
