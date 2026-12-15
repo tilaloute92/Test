@@ -1,4 +1,6 @@
 import { formatWeekRange, toISODate } from '../lib/date';
+import type { BlocAnnee, BlocCloture } from '../lib/bilanRapport';
+import { valeurEnClair } from '../lib/indicateurs';
 import { COULEUR_ABSENCE, COULEUR_NATURE, estNature, ETIQUETTES_ABSENCE, type MeetingReport } from '../lib/meetingReport';
 import { weatherMeta } from '../lib/weeklyReport';
 import { resultatMeteo, type ResultatMeteo } from '../lib/meteoVote';
@@ -18,6 +20,7 @@ const ENCRE = '#0f172a';
 const ENCRE2 = '#475569';
 const ENCRE3 = '#94a3b8';
 const TRAIT = '#e2e8f0';
+const AMBRE = '#b45309';
 const POLICE = '-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
 
 export function ReunionSynthese({
@@ -233,6 +236,64 @@ export function ReunionSynthese({
             </div>
           </div>
         </div>
+
+        {/* Le long terme en bande de pied : la synthèse s'adresse d'abord à qui n'était pas
+            dans la salle, et c'est pour cette lectrice-là que le trimestre compte le plus.
+            Une bande, pas une colonne : la page doit rester sur une page. */}
+        {(report.annee || report.clotures.length > 0) && (
+          <div style={{ marginTop: 14, borderTop: `2px solid ${ENCRE}`, paddingTop: 8 }}>
+            {report.annee && <BandeAnnee bloc={report.annee} />}
+            {report.clotures.map((bloc) => (
+              <BandeBilan key={bloc.periode.id} bloc={bloc} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Une ligne : les indicateurs hors cible, puis le compte des objectifs. */
+function BandeAnnee({ bloc }: { bloc: BlocAnnee }) {
+  return (
+    <div style={{ fontSize: 12.5, color: ENCRE2, lineHeight: 1.5 }}>
+      <strong style={{ color: ENCRE }}>Année {bloc.annee}</strong>
+      {bloc.horsCible.length === 0
+        ? ' — indicateurs à leur cible.'
+        : bloc.horsCible.map((m) => (
+            <span key={m.indicateur.id} style={{ color: AMBRE }}>
+              {' · '}
+              {m.indicateur.libelle.toLowerCase()} {valeurEnClair(m)}
+            </span>
+          ))}
+      {bloc.objectifs.total > 0 && (
+        <>
+          {' · '}
+          {bloc.objectifs.atteints}/{bloc.objectifs.total} objectif(s) atteint(s)
+          {bloc.objectifs.enRetard.length > 0 && <span style={{ color: AMBRE }}>, {bloc.objectifs.enRetard.length} en retard</span>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Deux lignes par période close : les chiffres, puis la suite. */
+function BandeBilan({ bloc }: { bloc: BlocCloture }) {
+  const b = bloc.bilan;
+  return (
+    <div style={{ fontSize: 12.5, color: ENCRE2, lineHeight: 1.5, marginTop: 4 }}>
+      <strong style={{ color: ENCRE }}>Bilan {bloc.periode.libelle}</strong> — {b.total} h ({b.tauxOccupation} % de la capacité),{' '}
+      {b.partParNature.Projet} % sur les projets
+      {/* Jamais « 0 tâche » pour une période dont les comptages n'existent pas. */}
+      {b.totalTerminees === null ? (
+        <span style={{ color: ENCRE3 }}>, tâches terminées non relevées</span>
+      ) : (
+        <>, {b.totalTerminees} tâches terminées</>
+      )}
+      {b.echeances && b.echeances.avecDate > 0 && <>, échéances tenues à {b.echeances.part} %</>}.
+      <div>
+        <strong style={{ color: ENCRE }}>Perspectives {bloc.periodeSuivante.libelle} : </strong>
+        {bloc.perspectives ?? <span style={{ color: AMBRE }}>pas encore arrêtées.</span>}
       </div>
     </div>
   );
@@ -254,11 +315,13 @@ function Rien({ texte }: { texte: string }) {
 function TourDeGarde({ report }: { report: MeetingReport }) {
   const { jours } = report.referents;
   return (
-    <div style={{ fontSize: 12, color: ENCRE2, lineHeight: 1.6 }}>
+    // Flex plutôt qu'un enchaînement de spans : en ligne, la cinquième journée débordait
+    // de sa colonne et venait se poser sur le texte de la colonne de droite.
+    <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 10, fontSize: 12, color: ENCRE2, lineHeight: 1.6 }}>
       {jours.map((j) => {
         const manque = !j.membre || j.indisponible;
         return (
-          <span key={j.iso} style={{ marginRight: 10, whiteSpace: 'nowrap' }}>
+          <span key={j.iso} style={{ whiteSpace: 'nowrap' }}>
             <span style={{ color: ENCRE3 }}>{j.date.toLocaleDateString('fr-FR', { weekday: 'short' })}</span>{' '}
             <span style={{ color: manque ? '#b91c1c' : ENCRE, fontWeight: 500 }}>
               {j.membre ? j.membre.name.split(' ').slice(-1)[0] : 'à désigner'}

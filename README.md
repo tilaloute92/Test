@@ -98,6 +98,18 @@ Les heures viennent du **relevé mensuel** (voir plus bas) pour les mois dont le
 
 Une cible est un plancher (« au moins 60 % ») ou un plafond (« au plus 2 ») ; atteinte exactement, elle est atteinte. L'écart s'affiche en clair — « 9 points sous la cible », « 2 au-dessus de la cible ». Tout est modifiable à tout moment : c'est un document de travail, pas un contrat déposé. L'édition est réservée aux comptes qui peuvent configurer la plateforme ; la lecture est ouverte à toute l'équipe.
 
+### Ce que le rapport du vendredi en reprend
+
+Deux choses de nature différente, et c'est voulu.
+
+**Un bloc permanent de trois lignes, « Où en est l'année »**, dans tous les rapports : les indicateurs *hors cible* — ceux qui sont à leur cible ne sont que comptés —, les objectifs atteints et ceux en retard, la date du prochain bilan complet. C'est ce qui garde le plan vivant le reste de l'année ; un plan qu'on ne relit qu'au moment de le refaire ne sert à rien. Le bloc disparaît tant qu'aucun plan n'existe : une section qui dirait « aucun objectif » toutes les semaines serait un reproche hebdomadaire, pas une information.
+
+**Les sections complètes — bilan chiffré et perspectives — aux seuls vendredis de clôture**, c'est-à-dire le dernier vendredi du dernier mois de la période. Fin décembre en clôture trois d'un coup : le trimestre, le semestre et l'année. Mettre un bilan trimestriel dans les cinquante-deux rapports de l'année noierait le rapport hebdomadaire, qui tient en une page et demie. Une case **« Reprendre le bilan de période »** permet de le faire paraître un vendredi quelconque — pour une direction qui réclame le trimestre à la mi-février — sans rien changer au calendrier des clôtures.
+
+**Deux semaines avant une clôture**, un point s'inscrit tout seul à l'ordre du jour pour rappeler que le bilan est à préparer. Il disparaît dès que les perspectives concernées sont *arrêtées* : un rappel qui s'affiche alors que le travail est fait apprend à ignorer les rappels.
+
+Le document imprimable, la projection (un écran par période) et la synthèse d'une page portent les mêmes chiffres, ainsi que le message et sa pièce jointe. Seules les perspectives **arrêtées** y figurent ; là où elles manquent, le rapport le dit au lieu de laisser un blanc.
+
 ## Sauvegarde et versionnement
 
 Onglet **Paramètres**, section "Sauvegarde & historique des versions". Deux mécanismes complémentaires :

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDateLong, toISODate } from '../lib/date';
+import { NATURES_BILAN } from '../lib/bilan';
+import type { BlocAnnee, BlocCloture } from '../lib/bilanRapport';
+import { valeurEnClair } from '../lib/indicateurs';
 import { COULEUR_ABSENCE, COULEUR_NATURE, estNature, ETIQUETTES_ABSENCE, type MeetingReport } from '../lib/meetingReport';
 import { weatherMeta } from '../lib/weeklyReport';
 import { NIVEAUX, resultatMeteo, type ResultatMeteo } from '../lib/meteoVote';
@@ -18,6 +21,8 @@ const ENCRE = '#0f172a';
 const ENCRE2 = '#475569';
 const ENCRE3 = '#94a3b8';
 const TRAIT = '#e2e8f0';
+const AMBRE = '#b45309';
+const VERT = '#047857';
 const POLICE = '-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
 
 export function ReunionProjection({
@@ -141,6 +146,15 @@ function construireEcrans(report: MeetingReport, members: TeamMember[], meteo: R
   }
   ecrans.push({ titre: 'Référent du jour', contenu: <EcranReferents report={report} /> });
   ecrans.push({ titre: 'Absences', contenu: <EcranAbsences report={report} /> });
+  // Le long terme ferme la projection, dans l'ordre du document : l'année d'abord, puis
+  // chaque période close. Un écran par période : projeter deux bilans côte à côte les
+  // rendrait tous deux illisibles du fond de la salle.
+  if (report.annee) {
+    ecrans.push({ titre: `Année ${report.annee.annee}`, contenu: <EcranAnnee bloc={report.annee} /> });
+  }
+  for (const bloc of report.clotures) {
+    ecrans.push({ titre: `Bilan ${bloc.periode.libelle}`, contenu: <EcranBilan bloc={bloc} /> });
+  }
 
   // Un écran vide projeté devant l'équipe est pire qu'un écran en moins : les sections
   // sans contenu ne sont pas ajoutées du tout.
@@ -494,6 +508,99 @@ function EcranAbsences({ report }: { report: MeetingReport }) {
           </div>
         ))
       )}
+    </>
+  );
+}
+
+/** Les indicateurs et objectifs de l'année, en grand. */
+function EcranAnnee({ bloc }: { bloc: BlocAnnee }) {
+  return (
+    <>
+      <Titre apres={`plan ${bloc.annee}`}>Où en est l'année</Titre>
+      {bloc.vision && <div style={{ fontSize: 17, color: ENCRE2, lineHeight: 1.4, marginBottom: 14 }}>{bloc.vision}</div>}
+      {bloc.indicateurs.length === 0 ? (
+        <Rien texte="Aucun indicateur n'a encore été posé sur l'année." />
+      ) : (
+        bloc.indicateurs.map((m) => (
+          <div key={m.indicateur.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '9px 0', borderTop: `1px solid ${TRAIT}` }}>
+            <span style={{ fontSize: 17, fontWeight: 500, flex: 1, minWidth: 0 }}>{m.indicateur.libelle}</span>
+            <span style={{ fontSize: 19, fontWeight: 600, width: 110, textAlign: 'right' }}>{valeurEnClair(m)}</span>
+            <span
+              style={{
+                fontSize: 14,
+                width: 230,
+                color: m.etat === 'atteint' ? VERT : m.etat === 'ecart' ? AMBRE : ENCRE3,
+              }}
+            >
+              {m.commentaire}
+            </span>
+          </div>
+        ))
+      )}
+      {bloc.objectifs.total > 0 && (
+        <div style={{ fontSize: 16, color: ENCRE2, marginTop: 16 }}>
+          {bloc.objectifs.atteints} objectif(s) sur {bloc.objectifs.total} atteint(s)
+          {bloc.objectifs.enRetard.length > 0 && (
+            <span style={{ color: AMBRE }}>
+              {' '}
+              · {bloc.objectifs.enRetard.length} en retard : {bloc.objectifs.enRetard.map((r) => r.objectif.libelle).join(' · ')}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Le bilan d'une période close : les chiffres à gauche, ce qui vient à droite. */
+function EcranBilan({ bloc }: { bloc: BlocCloture }) {
+  const b = bloc.bilan;
+  return (
+    <>
+      <Titre apres="clôture de période">Bilan {bloc.periode.libelle}</Titre>
+      <div style={{ display: 'flex', gap: 28, alignItems: 'flex-start' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 34, fontWeight: 700 }}>
+            {b.total} h <span style={{ fontSize: 17, fontWeight: 400, color: ENCRE3 }}>sur {b.capacite} h ({b.tauxOccupation} %)</span>
+          </div>
+          {NATURES_BILAN.filter((n) => b.heures[n] > 0).map((n) => (
+            <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 7 }}>
+              <span style={{ width: 11, height: 11, borderRadius: 3, background: COULEUR_NATURE[n], flexShrink: 0 }} />
+              <span style={{ fontSize: 16, color: ENCRE2, width: 110 }}>{n}</span>
+              <span style={{ fontSize: 16, fontWeight: 500 }}>{b.heures[n]} h</span>
+              <span style={{ fontSize: 14, color: ENCRE3 }}>{b.partParNature[n]} %</span>
+            </div>
+          ))}
+          <div style={{ fontSize: 16, color: ENCRE2, marginTop: 14 }}>
+            {/* « Non relevé » et « zéro » ne se ressemblent pas : une période antérieure aux
+                compteurs le dit, elle n'annonce pas une période sans rien de terminé. */}
+            {b.totalTerminees === null ? (
+              <span style={{ color: ENCRE3 }}>Tâches terminées : non relevé sur cette période.</span>
+            ) : (
+              <>{b.totalTerminees} tâches terminées</>
+            )}
+            {b.echeances && b.echeances.avecDate > 0 && (
+              <>
+                {' '}
+                · échéances tenues à <strong>{b.echeances.part} %</strong> ({b.echeances.tenues}/{b.echeances.avecDate})
+              </>
+            )}
+          </div>
+        </div>
+
+        <div style={{ width: 360, flexShrink: 0 }}>
+          {bloc.annonce && (
+            <div style={{ fontSize: 15, color: ENCRE2, lineHeight: 1.45, marginBottom: 14 }}>
+              <span style={{ fontWeight: 600, color: ENCRE }}>Annoncé : </span>
+              {bloc.annonce}
+            </div>
+          )}
+          <div style={{ fontSize: 16, lineHeight: 1.45 }}>
+            <span style={{ fontWeight: 600 }}>Perspectives {bloc.periodeSuivante.libelle} : </span>
+            {bloc.perspectives ?? <span style={{ color: AMBRE }}>pas encore arrêtées.</span>}
+          </div>
+        </div>
+      </div>
     </>
   );
 }

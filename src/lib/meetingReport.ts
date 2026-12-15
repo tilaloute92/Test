@@ -1,4 +1,4 @@
-import { addDays, formatDayLabel, formatWeekRange, getWorkingDaysOfWeek, startOfWeek, toISODate } from './date';
+import { addDays, formatDateLong, formatDayLabel, formatWeekRange, getWorkingDaysOfWeek, startOfWeek, toISODate } from './date';
 import type { Recurrence } from './recurrences';
 import { computeWeeklyReport, type WeeklyReport } from './weeklyReport';
 import { isAbsent } from './workload';
@@ -7,7 +7,8 @@ import { jourCourt, pourcent, presenceJours, SEUIL_PRESENCE_DEFAUT } from './pre
 export { ETIQUETTES_ABSENCE } from './presence';
 import { etatSemaine, joursDeGarde, joursNonPourvus, moisDe, rotation, type JourReferent, type PartRotation } from './referents';
 import { activiteDeLaSemaine, cleSujet, type ActiviteSemaine } from './activiteSemaine';
-import type { Absence, AbsenceType, JournalEntry, PlanningSlot, PointManuel, ProjectTask, ReferentJour, TaskType, TeamMember, TimeEntry } from '../types';
+import { blocAnnee, blocsDeCloture, rappelCloture, type BlocAnnee, type BlocCloture } from './bilanRapport';
+import type { Absence, AbsenceType, JournalEntry, MoisArchive, PerspectivePeriode, PlanAnnuel, PlanningSlot, PointManuel, ProjectTask, ReferentJour, TaskType, TeamMember, TimeEntry } from '../types';
 
 /**
  * Rapport de réunion d'équipe.
@@ -78,7 +79,7 @@ export const COULEUR_ABSENCE: Record<AbsenceType, string> = {
  * Exporté : le rendu serveur du mail doit afficher LES MÊMES numéros, et deux
  * numérotations écrites séparément finissent toujours par diverger d'un cran.
  */
-export function numeroterSections(avecAutres: boolean) {
+export function numeroterSections(avecAutres: boolean, options: { avecAnnee?: boolean; nbClotures?: number } = {}) {
   let n = 0;
   const suivant = () => ++n;
   return {
@@ -99,6 +100,13 @@ export function numeroterSections(avecAutres: boolean) {
     absences: suivant(),
     charge: suivant(),
     fdr: suivant(),
+    // Le long terme ferme le document : l'année d'abord, en trois lignes toute l'année,
+    // puis le bilan et les perspectives aux seuls vendredis de clôture. Les placer plus
+    // haut ferait passer le trimestre avant la semaine, alors que la réunion sert d'abord
+    // à organiser les quinze jours qui viennent.
+    annee: options.avecAnnee ? suivant() : 0,
+    // Un numéro par période close : un vendredi de fin décembre en clôture trois.
+    clotures: Array.from({ length: options.nbClotures ?? 0 }, () => suivant()),
   };
 }
 
@@ -739,6 +747,13 @@ export interface MeetingReport {
   /** Le tour de garde de la SEMAINE SUIVANTE — celle qu'on organise en réunion — et la
    *  rotation du mois en cours, qui dit si la charge est partagée. */
   referents: { jours: JourReferent[]; rotation: PartRotation[] };
+  /** Où en est l'année : trois lignes, toutes les semaines. null quand l'année n'a pas de
+   *  plan — une section qui dirait « aucun objectif » chaque vendredi serait un reproche
+   *  hebdomadaire, pas une information. */
+  annee: BlocAnnee | null;
+  /** Les périodes que ce vendredi clôture : bilan chiffré et perspectives arrêtées. Vide
+   *  les autres semaines. */
+  clotures: BlocCloture[];
   genereLe: Date;
 }
 
@@ -759,6 +774,14 @@ export function computeMeetingReport(opts: {
   referents?: ReferentJour[];
   /** Les points écrits à la main. Seuls ceux de la semaine rapportée sont repris. */
   pointsManuels?: PointManuel[];
+  /** Perspectives écrites par période, et plans annuels — pour le bloc « où en est
+   *  l'année » et les sections de clôture. */
+  perspectives?: PerspectivePeriode[];
+  plansAnnuels?: PlanAnnuel[];
+  /** Relevé mensuel du serveur, pour que le bilan reste juste sur les mois purgés. */
+  chargeArchive?: MoisArchive[];
+  /** Reprendre le bilan complet un vendredi qui n'est pas une clôture. */
+  forcerBilan?: boolean;
   /** Seuil en vigueur pour le service (voir src/lib/presence.ts). */
   seuilPresence?: number;
   /** Créneaux récurrents du service (voir src/lib/recurrences.ts). */
@@ -852,6 +875,31 @@ export function computeMeetingReport(opts: {
   // getWorkingDaysOfWeek renvoie lundi → dimanche : l'index 0 est donc lundi.
   const dateReunion = semaineEcoulee[(JOUR_REUNION + 6) % 7];
 
+  const donneesBilan = {
+    tasks,
+    timeEntries,
+    members,
+    absences,
+    archive: opts.chargeArchive ?? [],
+  };
+  const perspectives = opts.perspectives ?? [];
+  const annee = blocAnnee({ ...donneesBilan, plans: opts.plansAnnuels ?? [], maintenant });
+  const clotures = blocsDeCloture({ ...donneesBilan, dateReunion, perspectives, maintenant, forcer: opts.forcerBilan });
+
+  /**
+   * LE RAPPEL DE CLÔTURE s'inscrit à l'ordre du jour deux semaines avant, et seulement si
+   * les perspectives ne sont pas déjà arrêtées : un rappel qui s'affiche alors que le
+   * travail est fait apprend à ignorer les rappels.
+   */
+  const rappel = rappelCloture({ dateReunion, perspectives });
+  if (rappel) {
+    points.push({
+      id: `rappel-cloture-${rappel.periodes[0].id}`,
+      texte: `Bilan ${rappel.periodes.map((p) => p.libelle).join(' et ')} à préparer : la clôture tombe le ${formatDateLong(rappel.date)}.`,
+      source: 'Calendrier',
+    });
+  }
+
   return {
     semaineEcoulee,
     dateReunion,
@@ -863,6 +911,8 @@ export function computeMeetingReport(opts: {
     notes,
     points,
     activite,
+    annee,
+    clotures,
     referents: { jours: tourDeGarde, rotation: rotation(opts.referents ?? [], members, mois.debut, mois.fin) },
     genereLe: maintenant,
   };

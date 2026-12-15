@@ -11,10 +11,13 @@ import {
   type GroupeNotes,
   type MeetingReport,
 } from './meetingReport';
+import { heuresDeNature, NATURES_BILAN } from './bilan';
+import { valeurEnClair, type MesureIndicateur } from './indicateurs';
 import { weatherMeta } from './weeklyReport';
 import { NIVEAUX, resultatMeteo, type ResultatMeteo } from './meteoVote';
 import { formatDureeAbsence } from './presence';
 import { workloadColors, workloadHex } from './workload';
+import type { BlocAnnee, BlocCloture } from './bilanRapport';
 import type { ProjectTask, TeamMember } from '../types';
 
 /**
@@ -215,6 +218,56 @@ export interface PayloadCharge {
   absences: string;
 }
 
+/** Un indicateur du plan annuel, mesuré, mis à plat. */
+export interface PayloadMesure {
+  libelle: string;
+  /** Déjà formatée avec son unité, ou « non relevé ». */
+  valeur: string;
+  commentaire: string;
+  etat: 'atteint' | 'ecart' | 'non_mesure';
+}
+
+/** Les trois lignes permanentes « Où en est l'année ». */
+export interface PayloadAnnee {
+  annee: number;
+  horsCible: PayloadMesure[];
+  /** Ce qui est à sa cible n'est que compté : le détail n'intéresse personne chaque semaine. */
+  atteints: number;
+  nonMesures: number;
+  objectifs?: {
+    total: number;
+    atteints: number;
+    enRetard: { libelle: string; echeance: string }[];
+  };
+  /** « vendredi 26 mars 2027 (clôture de T1 2027) » — date et périodes déjà réunies. */
+  prochaineCloture?: string;
+}
+
+/** Le bilan d'une période close, tel qu'il part dans le mail. */
+export interface PayloadCloture {
+  periode: string;
+  /** La phrase chiffrée, déjà composée : heures, capacité, taux. */
+  heures: string;
+  /** « 72 h de projet », « 31 h d'incident »… dans l'ordre fixe des natures. */
+  parts: string[];
+  /** null = les comptages n'existent pas pour cette période (relevé antérieur aux compteurs). */
+  terminees: string | null;
+  echeances?: string;
+  /** L'écart d'échéances face à la période précédente, et son sens. */
+  echeancesEcart?: { texte: string; favorable: boolean };
+  projets: { nom: string; heures: number }[];
+  /** Vrai quand les projets ne sont comptés que sur les mois encore détaillés. */
+  projetsPartiels: boolean;
+  moisSansCompteurs: string[];
+  /** Ce qui avait été annoncé POUR cette période, à la clôture de la précédente. */
+  annonce?: string;
+  periodeSuivante: string;
+  /** Absentes tant qu'elles ne sont pas arrêtées : le mail le dit alors au lieu d'inventer. */
+  perspectives?: string;
+  /** « Rédigées par Camille Bernard, le 15/12/2026 ». */
+  perspectivesSignature?: string;
+}
+
 export interface PayloadFdr {
   annee: number;
   resume: string;
@@ -254,6 +307,10 @@ export interface ReunionPayload {
   referents: { jours: PayloadReferent[]; rotation: string };
   charge: PayloadCharge[];
   fdr?: PayloadFdr;
+  /** Le bloc permanent du plan annuel. Absent tant qu'aucun plan n'existe. */
+  annee?: PayloadAnnee;
+  /** Les bilans de période, aux seuls vendredis de clôture (ou sur demande). */
+  clotures: PayloadCloture[];
   /** Mot d'introduction saisi dans la fenêtre d'envoi. */
   mot?: string;
 }
@@ -299,6 +356,75 @@ function libelleDates(isos: string[]): string {
   const continu = tries.every((iso, i) => i === 0 || Date.parse(`${iso}T00:00:00`) - Date.parse(`${tries[i - 1]}T00:00:00`) === 86_400_000);
   if (continu) return `du ${jolieDate(tries[0])} au ${jolieDate(tries[tries.length - 1])}`;
   return tries.map(jolieDate).join(', ');
+}
+
+/** Un indicateur mesuré, mis à plat. La valeur est formatée ici, jamais par le gabarit. */
+function mesurePayload(m: MesureIndicateur): PayloadMesure {
+  return {
+    libelle: m.indicateur.libelle,
+    valeur: valeurEnClair(m),
+    commentaire: m.commentaire,
+    etat: m.etat,
+  };
+}
+
+function anneePayload(bloc: BlocAnnee): PayloadAnnee {
+  return {
+    annee: bloc.annee,
+    horsCible: bloc.horsCible.map(mesurePayload),
+    atteints: bloc.indicateurs.filter((m) => m.etat === 'atteint').length,
+    nonMesures: bloc.indicateurs.filter((m) => m.etat === 'non_mesure').length,
+    objectifs:
+      bloc.objectifs.total > 0
+        ? {
+            total: bloc.objectifs.total,
+            atteints: bloc.objectifs.atteints,
+            enRetard: bloc.objectifs.enRetard.map((r) => ({ libelle: r.objectif.libelle, echeance: r.echeance })),
+          }
+        : undefined,
+    prochaineCloture: bloc.prochaineCloture
+      ? `${formatDateLong(bloc.prochaineCloture.date)} (clôture de ${bloc.prochaineCloture.libelles.join(', ')})`
+      : undefined,
+  };
+}
+
+function cloturePayload(bloc: BlocCloture): PayloadCloture {
+  const b = bloc.bilan;
+  const pts = bloc.ecart.echeancesPts;
+  return {
+    periode: bloc.periode.libelle,
+    heures: `${b.total} h saisies sur ${b.capacite} h de capacité, soit ${b.tauxOccupation} %`,
+    parts: NATURES_BILAN.filter((n) => b.heures[n] > 0).map((n) => heuresDeNature(n, b.heures[n])),
+    /** « non relevé » n'est pas « zéro » : le mail doit pouvoir dire que la période est
+     *  antérieure aux compteurs plutôt que d'annoncer une période sans aucune tâche close. */
+    terminees:
+      b.totalTerminees === null ? null : `${b.totalTerminees} tâches terminées, dont ${b.terminees?.Incident ?? 0} incidents`,
+    echeances:
+      b.echeances && b.echeances.avecDate > 0
+        ? `Échéances tenues sur ${b.echeances.tenues} des ${b.echeances.avecDate} tâches qui en portaient (${b.echeances.part} %)`
+        : undefined,
+    echeancesEcart:
+      b.echeances && b.echeances.avecDate > 0 && pts !== null
+        ? {
+            texte: `${Math.abs(pts)} point(s) ${pts < 0 ? 'sous' : 'au-dessus de'} la période précédente`,
+            favorable: pts >= 0,
+          }
+        : undefined,
+    projets: b.projets.map((pr) => ({ nom: pr.nom, heures: pr.heures })),
+    projetsPartiels: b.projetsPartiels,
+    moisSansCompteurs: b.moisSansCompteurs,
+    annonce: bloc.annonce,
+    periodeSuivante: bloc.periodeSuivante.libelle,
+    perspectives: bloc.perspectives,
+    perspectivesSignature: bloc.perspectives
+      ? [
+          bloc.perspectivesAuteur ? `Rédigées par ${bloc.perspectivesAuteur}` : 'Arrêtées',
+          bloc.perspectivesArreteLe ? `, le ${new Date(bloc.perspectivesArreteLe).toLocaleDateString('fr-FR')}` : '',
+        ]
+          .join('')
+          .concat('.')
+      : undefined,
+  };
 }
 
 export function buildReunionPayload(opts: {
@@ -414,7 +540,10 @@ export function buildReunionPayload(opts: {
     /** Les numéros de section, calculés une seule fois côté application (voir
      *  numeroterSections) : le serveur les reprend au lieu de les recalculer, sinon les
      *  deux numérotations finissent par diverger d'un cran. */
-    sections: numeroterSections(rangees.recueil.length > 0),
+    sections: numeroterSections(rangees.recueil.length > 0, {
+      avecAnnee: report.annee !== null,
+      nbClotures: report.clotures.length,
+    }),
 
     projets: report.projets.map((p) => ({
       nom: p.nom,
@@ -536,6 +665,9 @@ export function buildReunionPayload(opts: {
             enRetard: h.roadmap.notStartedButDue.map((r) => `${r.title} (${r.quarter})`),
           }
         : undefined,
+
+    annee: report.annee ? anneePayload(report.annee) : undefined,
+    clotures: report.clotures.map(cloturePayload),
 
     mot,
   };

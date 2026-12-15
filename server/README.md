@@ -185,6 +185,15 @@ c'est le serveur qui met en page et qui échappe le contenu. Refaire le calcul c
 imposerait de maintenir deux fois la même logique métier, et un rapport envoyé qui ne dit pas
 la même chose que l'écran serait pire que pas de rapport du tout.
 
+Deux sections du rapport viennent du **plan annuel** (voir plus bas) : « Où en est l'année »,
+présente dans tous les envois dès qu'un plan existe, et un « Bilan — <période> » par période
+close, les vendredis de clôture. Elles arrivent dans le payload sous `annee` et `clotures`,
+déjà rédigées côté navigateur — le serveur ne décide ni de la période, ni de ce qui est hors
+cible. Un **ancien envoi rejoué** (rendu d'un document conservé dans l'historique) n'a ni
+l'un ni l'autre : les deux sections sont alors simplement absentes, et la numérotation suit,
+puisqu'elle voyage elle aussi dans le payload. Même règle que partout ailleurs : un comptage
+qui n'existe pas s'écrit **« non relevé »**, jamais zéro.
+
 Routes (toutes derrière une session, voir `src/routes/mail.js`) :
 
 | Route | Rôle |

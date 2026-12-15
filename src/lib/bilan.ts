@@ -20,6 +20,20 @@ import type { Absence, MoisArchive, ProjectTask, TaskType, TeamMember, TimeEntry
 
 export const NATURES_BILAN: TaskType[] = ['Projet', 'MCO', 'Incident', 'Demande'];
 
+/** L'élision écrite à la main : « d'incident », et MCO qui reste un sigle. Un
+ *  `toLowerCase()` donnait « 12.5 h de incident » et « 36 h de mco ». */
+const DE_NATURE: Record<string, string> = {
+  Projet: 'de projet',
+  MCO: 'de MCO',
+  Incident: "d'incident",
+  Demande: 'de demande',
+};
+
+/** « 72 h de projet ». Écrit une fois, servi à l'écran, dans le mail et en projection. */
+export function heuresDeNature(nature: TaskType, heures: number): string {
+  return `${heures} h ${DE_NATURE[nature] ?? `de ${nature}`}`;
+}
+
 export interface LigneProjet {
   nom: string;
   heures: number;

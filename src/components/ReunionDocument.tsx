@@ -1,5 +1,8 @@
 import { Fragment } from 'react';
 import { formatDateLong, formatWeekRange, isWeekend, toISODate } from '../lib/date';
+import { heuresDeNature, NATURES_BILAN } from '../lib/bilan';
+import type { BlocAnnee, BlocCloture } from '../lib/bilanRapport';
+import { valeurEnClair } from '../lib/indicateurs';
 import {
   numeroterSections,
   COULEUR_ABSENCE,
@@ -35,6 +38,14 @@ const ENCRE3 = '#94a3b8';
 const TRAIT = '#e2e8f0';
 
 const POLICE = '-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+
+/** Ambre et vert du document — un écart et une cible tenue doivent se distinguer à la
+ *  lecture rapide, y compris imprimés en noir et blanc où seule l'intensité reste. */
+const AMBRE = '#b45309';
+const VERT = '#047857';
+
+/** Le paragraphe courant du document. */
+const para: React.CSSProperties = { fontSize: 12.5, color: ENCRE2, lineHeight: 1.55, margin: '7px 0' };
 
 const th: React.CSSProperties = {
   textAlign: 'left',
@@ -76,7 +87,7 @@ export function ReunionDocument({ report, members, teamLabel, auteur, pointsReti
   // Les numéros se calculent une fois, en haut : le recueil n'existe que s'il a du
   // contenu, et renuméroter à la main cinq sections en dessous est exactement le genre
   // de chose qui finit par sauter un numéro.
-  const num = numeroterSections(notes.recueil.length > 0);
+  const num = numeroterSections(notes.recueil.length > 0, { avecAnnee: Boolean(report.annee), nbClotures: report.clotures.length });
 
   return (
     <div
@@ -140,8 +151,160 @@ export function ReunionDocument({ report, members, teamLabel, auteur, pointsReti
           </>
         )}
 
+        {report.annee && (
+          <>
+            <Section n={num.annee} titre="Où en est l'année" apres={`plan ${report.annee.annee}`} />
+            <OuEnEstLAnnee bloc={report.annee} />
+          </>
+        )}
+
+        {report.clotures.map((bloc, i) => (
+          <Fragment key={bloc.periode.id}>
+            <Section n={num.clotures[i]} titre={`Bilan — ${bloc.periode.libelle}`} apres="clôture de période" />
+            <BilanDePeriode bloc={bloc} />
+          </Fragment>
+        ))}
+
         <PiedPage report={report} />
       </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------- Où en est l'année, et bilan
+
+/**
+ * Trois lignes, toutes les semaines : les indicateurs hors cible, les objectifs en retard,
+ * la date du prochain bilan.
+ *
+ * Ce qui est À SA CIBLE n'est pas détaillé — seulement compté. Un tableau de douze lignes
+ * dont dix sont vertes se lit une fois, puis plus jamais ; trois lignes dont deux signalent
+ * un écart se lisent chaque semaine.
+ */
+function OuEnEstLAnnee({ bloc }: { bloc: BlocAnnee }) {
+  const atteints = bloc.indicateurs.filter((m) => m.etat === 'atteint').length;
+  const nonMesures = bloc.indicateurs.filter((m) => m.etat === 'non_mesure');
+  return (
+    <div style={{ breakInside: 'avoid' }}>
+      <p style={{ ...para, margin: '7px 0' }}>
+        <strong style={{ color: ENCRE }}>{bloc.annee}</strong>
+        {bloc.horsCible.length === 0 ? (
+          <> — tous les indicateurs mesurés sont à leur cible.</>
+        ) : (
+          bloc.horsCible.map((m, i) => (
+            <span key={m.indicateur.id}>
+              {i === 0 ? ' — ' : ' · '}
+              {m.indicateur.libelle.toLowerCase()} {valeurEnClair(m)}{' '}
+              <span style={{ color: AMBRE }}>({m.commentaire})</span>
+            </span>
+          ))
+        )}
+        {atteints > 0 && <span style={{ color: VERT }}> · {atteints} indicateur(s) à leur cible</span>}
+        {nonMesures.length > 0 && <span style={{ color: ENCRE3 }}> · {nonMesures.length} non relevé(s)</span>}
+      </p>
+
+      {bloc.objectifs.total > 0 && (
+        <p style={{ ...para, margin: '7px 0' }}>
+          <strong style={{ color: ENCRE }}>
+            {bloc.objectifs.atteints} objectif(s) sur {bloc.objectifs.total} atteint(s)
+          </strong>
+          {bloc.objectifs.enRetard.length > 0 ? (
+            <>
+              , {bloc.objectifs.enRetard.length} en retard :{' '}
+              {bloc.objectifs.enRetard.map((r, i) => (
+                <span key={r.objectif.id} style={{ color: AMBRE }}>
+                  {i > 0 && ' · '}« {r.objectif.libelle} » (échéance {r.echeance})
+                </span>
+              ))}
+              .
+            </>
+          ) : (
+            <>, aucun en retard.</>
+          )}
+        </p>
+      )}
+
+      {bloc.prochaineCloture && (
+        <p style={{ ...para, margin: '7px 0', color: ENCRE3, fontSize: 11.5 }}>
+          Prochain bilan complet : {formatDateLong(bloc.prochaineCloture.date)} (clôture de{' '}
+          {bloc.prochaineCloture.libelles.join(', ')}).
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Le bilan chiffré d'une période close, ce qui avait été annoncé, et la suite. */
+function BilanDePeriode({ bloc }: { bloc: BlocCloture }) {
+  const b = bloc.bilan;
+  const parts = NATURES_BILAN.filter((n) => b.heures[n] > 0).map((n) => heuresDeNature(n, b.heures[n]));
+  return (
+    <div style={{ breakInside: 'avoid' }}>
+      <p style={para}>
+        {b.total} h saisies sur {b.capacite} h de capacité, soit {b.tauxOccupation} %. {parts.join(', ')}
+        {parts.length > 0 ? '. ' : ''}
+        {b.totalTerminees === null ? (
+          <span style={{ color: ENCRE3 }}>Tâches terminées : non relevé sur cette période.</span>
+        ) : (
+          <>
+            {b.totalTerminees} tâches terminées, dont {b.terminees?.Incident ?? 0} incidents.
+          </>
+        )}
+        {b.echeances && b.echeances.avecDate > 0 && (
+          <>
+            {' '}
+            Échéances tenues sur {b.echeances.tenues} des {b.echeances.avecDate} tâches qui en portaient ({b.echeances.part} %
+            {bloc.ecart.echeancesPts !== null && (
+              <span style={{ color: bloc.ecart.echeancesPts < 0 ? AMBRE : VERT }}>
+                , {Math.abs(bloc.ecart.echeancesPts)} point(s) {bloc.ecart.echeancesPts < 0 ? 'sous' : 'au-dessus de'} la période
+                précédente
+              </span>
+            )}
+            ).
+          </>
+        )}
+      </p>
+
+      {b.projets.length > 0 && (
+        <p style={para}>
+          Projets les plus servis :{' '}
+          {b.projets.map((pr, i) => (
+            <span key={pr.nom}>
+              {i > 0 && ' · '}
+              <strong style={{ color: ENCRE }}>{pr.nom}</strong> {pr.heures} h
+            </span>
+          ))}
+          {b.projetsPartiels && <span style={{ color: ENCRE3 }}> — sur les seuls mois encore détaillés</span>}.
+        </p>
+      )}
+
+      {b.moisSansCompteurs.length > 0 && (
+        <p style={{ ...para, color: ENCRE3, fontSize: 11.5 }}>
+          {b.moisSansCompteurs.join(', ')} : seules les heures ont été relevées, les comptages de tâches et d'échéances n'existent
+          pas pour ces mois.
+        </p>
+      )}
+
+      {bloc.annonce && (
+        <p style={para}>
+          <strong style={{ color: ENCRE }}>Ce qui avait été annoncé :</strong> {bloc.annonce}
+        </p>
+      )}
+
+      <p style={{ ...para, marginTop: 10 }}>
+        <strong style={{ color: ENCRE }}>Perspectives {bloc.periodeSuivante.libelle} — </strong>
+        {bloc.perspectives ? (
+          bloc.perspectives
+        ) : (
+          <span style={{ color: AMBRE }}>pas encore arrêtées. À écrire dans Pilotage → Bilan &amp; plan avant la séance.</span>
+        )}
+      </p>
+      {bloc.perspectives && (bloc.perspectivesAuteur || bloc.perspectivesArreteLe) && (
+        <p style={{ ...para, color: ENCRE3, fontSize: 11.5 }}>
+          {bloc.perspectivesAuteur ? `Rédigées par ${bloc.perspectivesAuteur}` : 'Arrêtées'}
+          {bloc.perspectivesArreteLe ? `, le ${new Date(bloc.perspectivesArreteLe).toLocaleDateString('fr-FR')}` : ''}.
+        </p>
+      )}
     </div>
   );
 }

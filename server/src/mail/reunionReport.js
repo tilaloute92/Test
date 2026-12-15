@@ -15,6 +15,10 @@ const ENCRE = '#0f172a';
 const ENCRE2 = '#475569';
 const ENCRE3 = '#94a3b8';
 const TRAIT = '#e2e8f0';
+// Les deux couleurs du long terme, identiques à ReunionDocument.tsx : un écart s'écrit en
+// ambre, une cible tenue en vert. Rien d'autre n'est coloré dans ces deux sections.
+const AMBRE = '#b45309';
+const VERT = '#047857';
 const POLICE = '-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
 
 export function escapeHtml(v) {
@@ -155,7 +159,9 @@ function corpsDocument(p, { mot = '', piedPage = '' } = {}) {
   // Les numéros viennent de l'application (voir numeroterSections), ils ne sont pas
   // recalculés ici : deux numérotations écrites séparément divergent d'un cran le jour où
   // une section devient facultative. Le repli ne sert qu'aux anciens envois rejoués.
-  const num = p.sections ?? { points: 1, incidents: 2, projets: 3, retards: 4, autres: 0, semaine: 5, sujets: 6, referents: 7, absences: 8, charge: 9, fdr: 10 };
+  // `annee` à 0 et `clotures` vide dans le repli : un ancien envoi rejoué n'a ni l'un ni
+  // l'autre, et une section sans numéro ne doit pas s'afficher avec un « undefined ».
+  const num = p.sections ?? { points: 1, incidents: 2, projets: 3, retards: 4, autres: 0, semaine: 5, sujets: 6, referents: 7, absences: 8, charge: 9, fdr: 10, annee: 0, clotures: [] };
   return `${enTete(p)}
   <div style="padding:20px 28px 28px">
     ${
@@ -187,6 +193,14 @@ function corpsDocument(p, { mot = '', piedPage = '' } = {}) {
     ${section(num.charge, 'Charge par personne')}
     ${charge(p)}
     ${p.fdr ? section(num.fdr, `Feuille de route ${p.fdr.annee}`) + feuilleDeRoute(p.fdr) : ''}
+    ${p.annee && num.annee ? section(num.annee, "Où en est l'année", `plan ${p.annee.annee}`) + ouEnEstLAnnee(p.annee) : ''}
+    ${(p.clotures ?? [])
+      .map((bloc, i) =>
+        (num.clotures ?? [])[i]
+          ? section(num.clotures[i], `Bilan — ${bloc.periode}`, 'clôture de période') + bilanDePeriode(bloc)
+          : ''
+      )
+      .join('')}
     <div style="margin-top:24px;border-top:1px solid ${TRAIT};padding-top:10px;font-size:10.5px;color:${ENCRE3}">
       ${piedPage || "Suivi Infra &amp; Réseau — document généré automatiquement, chiffres issus des saisies de l'équipe."}
     </div>
@@ -758,6 +772,111 @@ function feuilleDeRoute(fdr) {
   </div>`;
 }
 
+
+// ================================================= Où en est l'année, et bilan de période
+
+const PARA = `font-size:12.5px;color:${ENCRE2};line-height:1.6;margin:7px 0`;
+
+/**
+ * Les trois lignes permanentes du plan annuel.
+ *
+ * Ce qui est à sa cible n'est que COMPTÉ, pas détaillé : un tableau de douze lignes dont
+ * dix sont vertes se lit une fois, puis plus jamais.
+ */
+function ouEnEstLAnnee(a) {
+  const horsCible = a.horsCible ?? [];
+  return `<div>
+    <p style="${PARA}">
+      <strong style="color:${ENCRE}">${e(a.annee)}</strong>
+      ${
+        horsCible.length === 0
+          ? ' — tous les indicateurs mesurés sont à leur cible.'
+          : horsCible
+              .map(
+                (m, i) =>
+                  `${i === 0 ? ' — ' : ' · '}${e(m.libelle.toLowerCase())} ${e(m.valeur)} <span style="color:${AMBRE}">(${e(
+                    m.commentaire
+                  )})</span>`
+              )
+              .join('')
+      }
+      ${a.atteints ? `<span style="color:${VERT}"> · ${e(a.atteints)} indicateur(s) à leur cible</span>` : ''}
+      ${a.nonMesures ? `<span style="color:${ENCRE3}"> · ${e(a.nonMesures)} non relevé(s)</span>` : ''}
+    </p>
+    ${
+      a.objectifs
+        ? `<p style="${PARA}">
+            <strong style="color:${ENCRE}">${e(a.objectifs.atteints)} objectif(s) sur ${e(
+              a.objectifs.total
+            )} atteint(s)</strong>${
+              a.objectifs.enRetard.length
+                ? `, ${e(a.objectifs.enRetard.length)} en retard : ${a.objectifs.enRetard
+                    .map((r, i) => `<span style="color:${AMBRE}">${i > 0 ? ' · ' : ''}« ${e(r.libelle)} » (échéance ${e(r.echeance)})</span>`)
+                    .join('')}.`
+                : ', aucun en retard.'
+            }
+          </p>`
+        : ''
+    }
+    ${
+      a.prochaineCloture
+        ? `<p style="${PARA};color:${ENCRE3};font-size:11.5px">Prochain bilan complet : ${e(a.prochaineCloture)}.</p>`
+        : ''
+    }
+  </div>`;
+}
+
+/** Le bilan chiffré d'une période close, ce qui avait été annoncé, et la suite. */
+function bilanDePeriode(b) {
+  const parts = b.parts ?? [];
+  const ecart = b.echeancesEcart;
+  return `<div>
+    <p style="${PARA}">
+      ${e(b.heures)}. ${parts.length ? `${e(parts.join(', '))}. ` : ''}
+      ${
+        b.terminees === null || b.terminees === undefined
+          ? `<span style="color:${ENCRE3}">Tâches terminées : non relevé sur cette période.</span>`
+          : `${e(b.terminees)}.`
+      }
+      ${
+        b.echeances
+          ? ` ${e(b.echeances)}${
+              ecart ? ` <span style="color:${ecart.favorable ? VERT : AMBRE}">— ${e(ecart.texte)}</span>` : ''
+            }.`
+          : ''
+      }
+    </p>
+    ${
+      (b.projets ?? []).length
+        ? `<p style="${PARA}">Projets les plus servis : ${b.projets
+            .map((pr, i) => `${i > 0 ? ' · ' : ''}<strong style="color:${ENCRE}">${e(pr.nom)}</strong> ${e(pr.heures)} h`)
+            .join('')}${b.projetsPartiels ? `<span style="color:${ENCRE3}"> — sur les seuls mois encore détaillés</span>` : ''}.</p>`
+        : ''
+    }
+    ${
+      (b.moisSansCompteurs ?? []).length
+        ? `<p style="${PARA};color:${ENCRE3};font-size:11.5px">${e(
+            b.moisSansCompteurs.join(', ')
+          )} : seules les heures ont été relevées, les comptages de tâches et d'échéances n'existent pas pour ces mois.</p>`
+        : ''
+    }
+    ${b.annonce ? `<p style="${PARA}"><strong style="color:${ENCRE}">Ce qui avait été annoncé :</strong> ${e(b.annonce)}</p>` : ''}
+    <p style="${PARA};margin-top:10px">
+      <strong style="color:${ENCRE}">Perspectives ${e(b.periodeSuivante)} — </strong>
+      ${
+        b.perspectives
+          ? e(b.perspectives)
+          : `<span style="color:${AMBRE}">pas encore arrêtées. À écrire dans Pilotage → Bilan &amp; plan avant la séance.</span>`
+      }
+    </p>
+    ${
+      b.perspectives && b.perspectivesSignature
+        ? `<p style="${PARA};color:${ENCRE3};font-size:11.5px">${e(b.perspectivesSignature)}</p>`
+        : ''
+    }
+  </div>`;
+}
+
 // ================================================================= LE MESSAGE
 
 /**
@@ -887,6 +1006,38 @@ export function renderText(p) {
   l.push('ABSENCES');
   if (p.absences.length === 0) l.push("  aucune, toute l'équipe est là");
   for (const a of p.absences) l.push(`  - ${a.qui} — ${a.quoi}, ${a.quand}`);
+  if (p.annee) {
+    l.push('');
+    l.push(`OÙ EN EST L'ANNÉE ${p.annee.annee}`);
+    const hors = p.annee.horsCible ?? [];
+    if (hors.length === 0) l.push('  tous les indicateurs mesurés sont à leur cible');
+    for (const m of hors) l.push(`  - ${m.libelle} : ${m.valeur} (${m.commentaire})`);
+    if (p.annee.atteints) l.push(`  ${p.annee.atteints} indicateur(s) à leur cible`);
+    if (p.annee.nonMesures) l.push(`  ${p.annee.nonMesures} indicateur(s) non relevé(s)`);
+    if (p.annee.objectifs) {
+      l.push(`  ${p.annee.objectifs.atteints} objectif(s) sur ${p.annee.objectifs.total} atteint(s)`);
+      for (const r of p.annee.objectifs.enRetard) l.push(`  ! en retard : ${r.libelle} (échéance ${r.echeance})`);
+    }
+    if (p.annee.prochaineCloture) l.push(`  Prochain bilan complet : ${p.annee.prochaineCloture}`);
+  }
+  for (const b of p.clotures ?? []) {
+    l.push('');
+    l.push(`BILAN — ${b.periode}`);
+    l.push(`  ${b.heures}`);
+    if ((b.parts ?? []).length) l.push(`  ${b.parts.join(', ')}`);
+    // « non relevé » n'est pas « zéro » : la période est antérieure aux compteurs.
+    l.push(b.terminees === null || b.terminees === undefined ? '  Tâches terminées : non relevé sur cette période' : `  ${b.terminees}`);
+    if (b.echeances) l.push(`  ${b.echeances}${b.echeancesEcart ? ` — ${b.echeancesEcart.texte}` : ''}`);
+    for (const pr of b.projets ?? []) l.push(`  - ${pr.nom} : ${pr.heures} h`);
+    if ((b.moisSansCompteurs ?? []).length) l.push(`  (${b.moisSansCompteurs.join(', ')} : heures seules, pas de comptage)`);
+    if (b.annonce) l.push(`  Ce qui avait été annoncé : ${b.annonce}`);
+    l.push(
+      b.perspectives
+        ? `  Perspectives ${b.periodeSuivante} : ${b.perspectives}`
+        : `  Perspectives ${b.periodeSuivante} : pas encore arrêtées`
+    );
+    if (b.perspectives && b.perspectivesSignature) l.push(`    ${b.perspectivesSignature}`);
+  }
   l.push('');
   l.push('Le document complet, avec la grille jour par jour, est en pièce jointe.');
   return l.join('\n');

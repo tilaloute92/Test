@@ -52,13 +52,24 @@ const VUES = ['reunion', 'projection', 'synthese'] as const;
 type Vue = (typeof VUES)[number];
 
 export function WeeklyReportView() {
-  const { members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, pointsReunion } = useStore();
+  const { members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, pointsReunion, perspectives, plansAnnuels, chargeArchive } =
+    useStore();
   const [weekOffset, setWeekOffset] = useState(0);
   const [vue, setVue] = useViewMode<Vue>('rapport-reunion', VUES, 'reunion');
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<'' | 'pptx' | 'html'>('');
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoiOuvert, setEnvoiOuvert] = useState(false);
+  /**
+   * Reprendre le bilan un vendredi quelconque.
+   *
+   * Le bilan paraît aux seuls vendredis de clôture : c'est ce qui garde le rapport
+   * hebdomadaire à une page et demie. Mais une direction qui réclame le trimestre à la
+   * mi-février ne va pas attendre fin mars, et refaire les chiffres à la main serait le
+   * plus sûr moyen qu'ils ne correspondent plus à l'écran. La case reprend alors la
+   * dernière période close, sans rien changer au calendrier des clôtures.
+   */
+  const [forcerBilan, setForcerBilan] = useState(false);
   const seuilPresence = useSeuilPresence();
   const recurrences = useRecurrences();
 
@@ -81,8 +92,29 @@ export function WeeklyReportView() {
         pointsManuels: pointsReunion,
         seuilPresence,
         recurrences,
+        perspectives,
+        plansAnnuels,
+        chargeArchive,
+        forcerBilan,
       }),
-    [debutMs, members, tasks, timeEntries, absences, planningSlots, roadmapItems, journalEntries, referents, pointsReunion, seuilPresence, recurrences]
+    [
+      debutMs,
+      members,
+      tasks,
+      timeEntries,
+      absences,
+      planningSlots,
+      roadmapItems,
+      journalEntries,
+      referents,
+      pointsReunion,
+      seuilPresence,
+      recurrences,
+      perspectives,
+      plansAnnuels,
+      chargeArchive,
+      forcerBilan,
+    ]
   );
 
   // Qui signe le document. Le choix mémorisé dans « Ma journée » sert de source : il a
@@ -225,6 +257,18 @@ export function WeeklyReportView() {
         >
           {busy === 'pptx' ? 'Génération…' : 'Exporter PowerPoint'}
         </button>
+        {/* Masquée les vendredis de clôture : le bilan y figure déjà, et une case à cocher
+            sans effet apprend à ne plus lire les cases à cocher. */}
+        {report.clotures.length === 0 || forcerBilan ? (
+          <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+            <input type="checkbox" checked={forcerBilan} onChange={(e) => setForcerBilan(e.target.checked)} className="accent-violet-600" />
+            Reprendre le bilan de période
+          </label>
+        ) : (
+          <span className="rounded-lg bg-violet-50 px-3 py-1.5 text-xs text-violet-700 dark:bg-violet-500/15 dark:text-violet-200">
+            Vendredi de clôture : {report.clotures.map((c) => c.periode.libelle).join(', ')}
+          </span>
+        )}
         <span className="text-xs text-slate-400">Chiffres arrêtés à l'instant — le rapport se recalcule à chaque ouverture.</span>
       </div>
 
