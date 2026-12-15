@@ -25,6 +25,32 @@ installation complète.
 > n'exécuter aucun code applicatif compilé.
 
 ---
+> **Nouveautés de la version 2.3.0**
+>
+> Rien à faire de particulier à l'installation : ces fonctions arrivent avec le paquet et
+> n'ajoutent ni service, ni port, ni dépendance. Deux d'entre elles demandent une action
+> côté Entra ID ou côté équipe, signalée ci-dessous.
+>
+> | Nouveauté | Où | Action d'installation |
+> | --- | --- | --- |
+> | **Ordre du jour écrit à la main** — chacun pose ses points dans la semaine, ils partent avec le rapport et se reportent s'ils ne sont pas traités | Rapport de réunion | aucune |
+> | **« Où est passée la semaine »** — les heures réellement saisies face aux sujets du rapport | Rapport de réunion | aucune |
+> | **Rattachement au groupe Teams** — plans Planner du groupe, import des membres, assignations Planner reprises | Paramètres → *Groupe Teams & membres* | permission déléguée `Group.Read.All` à consentir (voir § 7) |
+> | **Bilan trimestre / semestre / année, perspectives et plan annuel** (vision, objectifs, indicateurs) | Pilotage → *Bilan & plan* | aucune |
+> | **Le rapport du vendredi porte l'année et les bilans de période** | Rapport de réunion | aucune |
+> | **Une tâche qui a consommé sa charge estimée sort des listes d'affectation** | Planning, Ma journée | aucune |
+>
+> **Mise à jour depuis une 2.2.x** : relancez le paquet avec les mêmes paramètres (voir
+> *Mettre à jour vers une version ultérieure*, plus bas). Les données, le `.env` et un
+> `web.config` personnalisé sont préservés. Aucune migration de données n'est nécessaire :
+> les nouvelles collections (`groupeTeams`, `membresExclus`, `perspectives`, `plansAnnuels`)
+> sont créées vides à la première écriture.
+>
+> **Les comptages du bilan ne sont pas rétroactifs.** Les mois déjà archivés avant cette
+> version ne portent que leurs heures ; un bilan qui les recouvre écrit « non relevé » pour
+> les tâches terminées et les échéances, jamais zéro. Les mois suivants les portent.
+
+---
 
 ## 1. Choisir votre scénario
 
@@ -590,7 +616,26 @@ doit être déployée sur les postes par GPO).
 1. **SSO Microsoft** (si utilisé) : onglet *Paramètres* → renseignez `tenantId`,
    `clientId` et l'URI de redirection `https://suivi-infra.monentreprise.local`, et
    déclarez cette même URI côté Entra ID (type *Application monopage / SPA*).
-2. **Mise en service** (scénario B) : connectez-vous avec le compte `admin`. L'application
+
+   **Permissions déléguées** à déclarer sur cette inscription, selon ce que vous utilisez :
+
+   | Permission | Ce qu'elle ouvre | Consentement |
+   | --- | --- | --- |
+   | `User.Read` | la connexion elle-même | utilisateur |
+   | `Tasks.Read` | l'import des tâches Planner | utilisateur |
+   | `Group.Read.All` | le rattachement au groupe Teams : plans du groupe et liste des membres | **administrateur**, accordé une fois pour l'organisation |
+
+   Aucun **secret d'application** n'est nécessaire et il ne faut pas en créer : l'application
+   est un client public (PKCE), les jetons restent dans le navigateur et le service n'en voit
+   aucun. L'application ne fait que **lire** : elle n'écrit ni dans l'annuaire, ni dans Teams,
+   ni dans Planner.
+
+2. **Rattacher l'équipe au groupe Teams** (facultatif) : *Paramètres* → carte « Groupe Teams
+   & membres ». Collez l'identifiant du groupe ou le lien donné par Teams (⋯ à côté de
+   l'équipe → « Obtenir un lien vers l'équipe »), puis *Vérifier* : le nom du groupe
+   s'affiche, et vous pouvez reprendre ses membres dans l'équipe. Retirer quelqu'un de
+   l'équipe **n'écrit rien dans Teams**.
+3. **Mise en service** (scénario B) : connectez-vous avec le compte `admin`. L'application
    affiche un écran **« Mise en service du serveur »** proposant deux départs, **une seule
    fois pour toute l'équipe** :
    - *Démarrer avec un serveur vide* — vous créez l'équipe depuis l'onglet Équipe. C'est le
@@ -601,7 +646,7 @@ doit être déployée sur les postes par GPO).
 
    Une fois ce choix confirmé, le serveur refuse toute nouvelle mise en service : le contenu
    d'un seul navigateur ne peut plus écraser le travail de l'équipe.
-3. **Exiger la connexion** : en scénario B, la connexion est **de toute façon obligatoire**
+4. **Exiger la connexion** : en scénario B, la connexion est **de toute façon obligatoire**
    (les données sont derrière une API qui exige une session) — l'interrupteur ne concerne que
    le scénario A. Activez-le là si vous voulez verrouiller le site autonome.
 
