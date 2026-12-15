@@ -161,10 +161,11 @@ cd C:\Temp\NetSchema-1.0.0-windows
 | `-ServiceName` | `NetSchema` | Nom du service Windows |
 | `-SourceRoot` | — | Dépôt à compiler, quand on n'utilise pas le paquet |
 | `-NssmPath` | téléchargé si besoin | Gestionnaire de service |
-| `-NodeVersion` | `22.11.0` | Version installée si Node.js est absent |
+| `-NodeVersion` | `22.20.0` | Version installée si Node.js est absent |
 | `-SansNode` | — | N'installe pas Node.js : échoue s'il manque |
 | `-Diagnostic` | — | N'installe rien, écrit un rapport d'état |
 | `-Desinstaller` | — | Retire service, pare-feu et fichiers (données conservées) |
+| `-LaisserDossierParent` | — | Ne touche pas aux droits du dossier qui contient l'installation (`C:\Apps`) — voir « Qui peut toucher aux fichiers » |
 | `-SansPause` | — | Ne demande pas d'appuyer sur Entrée à la fin (installation scriptée) |
 
 ### Ce que le script fait, dans l'ordre
@@ -172,8 +173,9 @@ cd C:\Temp\NetSchema-1.0.0-windows
 1. **Node.js** — vérifie la version (20.11 minimum) et, s'il manque, l'installe : par winget
    s'il est disponible, sinon en téléchargeant le paquet MSI officiel.
 2. **Fichiers** — utilise le paquet s'il est à côté du script, sinon compile depuis le dépôt.
-3. **Installation** — arrête le service en place, copie dans `C:\Apps\NetSchema`, crée le
-   dossier de données.
+3. **Installation** — arrête le service en place, réserve `C:\Apps\NetSchema` aux
+   administrateurs, retire aux comptes ordinaires le droit de modifier `C:\Apps` lui-même, copie
+   les fichiers, crée le dossier de données.
 4. **Configuration** — écrit `netschema.env`. *Un fichier déjà présent n'est jamais écrasé.*
 5. **Service** — déclare le service Windows en démarrage automatique (NSSM, téléchargé au
    besoin ; à défaut une tâche planifiée), et lui passe la configuration.
@@ -213,6 +215,9 @@ l'installation sans toucher aux schémas, aux comptes ni à la configuration.
   > Conséquence à connaître : une faille dans le service donnerait les droits du système.
   > D'où le verrouillage ci-dessous, et l'intérêt de garder le serveur à jour.
 
+- **Sans NSSM** (serveur sans Internet) — repli sur une tâche planifiée au démarrage, exécutée
+  en `SYSTEM`. Utilisable, mais elle ne relance pas le serveur s'il s'arrête seul.
+
 ### Qui peut toucher aux fichiers
 
 Le service s'exécute avec les droits du système : tout ce qu'il exécute doit être hors de
@@ -237,8 +242,69 @@ L'installeur ne suit pas les liens : il s'arrête si `C:\Apps\NetSchema` est lui
 (jonction, lien symbolique) vers un autre dossier, et il retire ceux qu'il trouve dans ce qu'il
 s'apprête à vider, sans toucher à ce qu'ils désignent. Déposer vos logos ou vos images de types
 dans `web\logos` et `web\symboles` demande donc une session administrateur.
-- **Sans NSSM** (serveur sans Internet) — repli sur une tâche planifiée au démarrage, exécutée
-  en `SYSTEM`. Utilisable, mais elle ne relance pas le serveur s'il s'arrête seul.
+
+#### Le dossier du dessus : `C:\Apps`
+
+Réserver `C:\Apps\NetSchema` ne suffit pas si le dossier qui le contient reste modifiable. Avec
+les réglages d'origine d'un Windows de poste, un dossier créé à la racine du disque peut être
+renommé par tout compte ouvert sur la machine. Service arrêté — pendant une mise à jour, ou au
+redémarrage du serveur —, il suffit alors de renommer `C:\Apps` et d'en recréer un autre, avec
+son propre `NetSchema` dedans, pour que le service exécute au démarrage suivant ce qu'on lui a
+préparé, avec les droits du système. Avec les réglages d'origine d'un Windows Server, les
+comptes ordinaires ne peuvent pas le renommer, mais ils peuvent y créer des dossiers et des
+fichiers.
+
+L'installeur retire donc aux comptes ordinaires le droit de modifier **`C:\Apps` lui-même** :
+y créer, le renommer, le supprimer. Et seulement cela :
+
+- les **sous-dossiers** de `C:\Apps` et leurs fichiers gardent exactement leurs droits, et ce
+  dont ils héritaient — une autre application rangée là continue de fonctionner, tant qu'elle
+  n'écrit pas directement dans `C:\Apps` sous un compte ordinaire ;
+- les comptes ordinaires **lisent** toujours `C:\Apps` ;
+- sont tenus pour ordinaires tous les comptes sauf le système, les administrateurs (de la
+  machine, du domaine, de l'entreprise), le compte « Administrateur » et l'installeur de
+  Windows. Si le dossier appartient à un compte ordinaire, il passe aux administrateurs ;
+- seul le dossier juste au-dessus de l'installation est modifié. Plus haut (`D:\Outils` pour
+  une installation dans `D:\Outils\Reseau\NetSchema`), l'installeur **signale** un dossier
+  qu'un compte ordinaire peut renommer, sans y toucher. La racine d'un disque et les dossiers
+  du système ne sont jamais modifiés.
+
+Le changement tient en une écriture, qui passe entière ou pas du tout ; elle est précédée
+d'une autre, sans effet pour personne, qui recopie à l'identique sur `C:\Apps` les droits qu'il
+tenait du dossier du dessus. Le résultat est relu avant d'être annoncé. Avant tout cela, les
+droits d'origine sont notés dans
+`C:\ProgramData\NetSchema\logs\droits-Apps-avant-….txt`, avec les commandes pour les remettre.
+La plus simple rend à `C:\Apps` les droits d'un dossier que personne n'a réglé à la main :
+
+```powershell
+icacls C:\Apps /reset
+```
+
+La désinstallation (`-Desinstaller`) ne remet pas ces droits : `C:\Apps` reste protégé.
+
+Pour que l'installeur n'y touche pas — vous gérez vous-même les droits de ce dossier, ou un
+autre programme doit pouvoir y créer des fichiers sous un compte ordinaire —, lancez-le avec
+`-LaisserDossierParent` : il se contente alors de signaler ce qu'il constate.
+
+Pour vérifier : dans `icacls C:\Apps`, aucun compte ordinaire ne doit garder `(M)`, `(F)`,
+`(AD)` ou `(WD)` sur une ligne **sans** `(IO)` — les lignes marquées `(IO)` ne valent que pour
+les sous-dossiers. Avant l'installation, on y lit d'ordinaire `Utilisateurs authentifiés:(I)(M)`
+sur un poste, `Utilisateurs:(I)(CI)(AD)` et `(I)(CI)(WD)` sur un serveur ; après, les mêmes
+comptes n'ont plus que `(RX)` sur le dossier.
+
+#### Le service ne charge rien hors de son dossier
+
+Quand un module qu'il demande n'est pas dans `C:\Apps\NetSchema\node_modules`, Node.js ne
+s'arrête pas là : il remonte chercher dans `C:\Apps\node_modules`, puis dans
+`C:\node_modules`. Or une bibliothèque du serveur demande un module facultatif, absent en
+temps normal — et tout compte peut d'ordinaire créer `C:\node_modules`. Y poser un fichier au
+bon nom suffisait à le faire exécuter par le service.
+
+Le service borne désormais cette recherche à son propre dossier, avant de charger quoi que ce
+soit : un module absent reste absent, quels que soient les droits des dossiers du dessus. À
+partir de Node.js 22.15, il refuse en plus tout fichier trouvé hors de son dossier, de quelque
+façon qu'il ait été demandé ; l'installeur installe une version qui le permet, et le signale
+si celle déjà en place est plus ancienne.
 
 ### En cas de problème
 
@@ -327,6 +393,10 @@ icacls C:\Apps\NetSchema /setowner *S-1-5-32-544 /T /C /Q
 icacls C:\Apps\NetSchema /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
 icacls C:\Apps\NetSchema\netschema.env /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
 ```
+
+Regardez aussi le dossier du dessus (`icacls C:\Apps`) : aucun compte ordinaire ne doit pouvoir
+le modifier ni le renommer. L'installeur automatique s'en charge ; ce qu'il fait, et comment
+le vérifier, est décrit plus haut dans « Le dossier du dessus ».
 
 Sans NSSM, tâche planifiée au démarrage :
 
@@ -853,6 +923,7 @@ est là pour essayer, ou pour un poste unique.
 | Tout le monde vu avec la même adresse IP dans le journal | Derrière IIS sans `NETSCHEMA_TRUST_PROXY` | Passer la variable à `true` |
 | « Le schéma a été modifié entre-temps » | Deux personnes sur le même schéma | Rouvrir le schéma pour repartir de la version du serveur |
 | Les modifications ne s'enregistrent pas | Compte `lecteur`, ou schéma verrouillé | Vérifier le rôle ; déverrouiller le schéma |
+| Un autre programme, ou un compte ordinaire, ne peut plus créer de fichier ou de dossier directement dans `C:\Apps` | L'installeur a retiré ce droit aux comptes ordinaires (voir « Le dossier du dessus ») | Créer le dossier depuis une session administrateur ; ou remettre les droits (`icacls C:\Apps /reset`, ou la note `droits-Apps-avant-….txt` du dossier des journaux) puis réinstaller avec `-LaisserDossierParent` |
 
 ---
 
@@ -866,7 +937,8 @@ est là pour essayer, ou pour un poste unique.
 - **Comptes** : ils sont locaux au serveur. Un raccordement à l'annuaire d'entreprise
   (LDAP/Entra ID) n'est pas fourni ; l'authentification est isolée dans `src/auth/` si vous
   souhaitez l'ajouter plus tard.
-- **Mises à jour de Node.js** : suivre les versions LTS.
+- **Mises à jour de Node.js** : suivre les versions LTS — 22.15 au moins, pour que le service
+  refuse tout fichier trouvé hors de son dossier.
 - **Supervision** : surveiller le service et l'URL `/api/health` avec vos outils habituels.
 
 

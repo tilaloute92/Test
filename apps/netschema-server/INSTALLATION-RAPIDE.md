@@ -28,7 +28,7 @@ L'installeur déroule huit étapes et vous parle à chacune :
 | --- | --- |
 | 1 | Vérifie Node.js, et l'installe si nécessaire |
 | 2 | Repère les fichiers de l'application |
-| 3 | Les installe dans `C:\Apps\NetSchema` |
+| 3 | Les installe dans `C:\Apps\NetSchema`, réservé aux administrateurs, et retire aux comptes ordinaires le droit de modifier `C:\Apps` lui-même |
 | 4 | Écrit la configuration |
 | 5 | Déclare le service Windows (démarrage automatique) |
 | 6 | Restreint les droits sur les données, ouvre le pare-feu |

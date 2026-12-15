@@ -24,6 +24,12 @@
 .PARAMETER Desinstaller
     Retire le service, la règle de pare-feu et les fichiers installés. Les données restent.
 
+.PARAMETER LaisserDossierParent
+    Ne touche pas aux droits du dossier qui contient l'installation (C:\Apps par défaut).
+    Sans ce commutateur, l'installation retire aux comptes ordinaires le droit de modifier ce
+    dossier lui-même — y créer, le renommer, le supprimer — sans rien changer dans ses
+    sous-dossiers. Les droits d'avant sont notés dans le dossier des journaux.
+
 .EXAMPLE
     .\Installer-NetSchema.ps1
 
@@ -47,10 +53,11 @@ param(
     [string]$Admin = 'admin',
     [string]$SourceRoot,
     [string]$NssmPath,
-    [string]$NodeVersion = '22.11.0',
+    [string]$NodeVersion = '22.20.0',
     [switch]$SansNode,
     [switch]$Diagnostic,
     [switch]$Desinstaller,
+    [switch]$LaisserDossierParent,
     [switch]$SansPause
 )
 
@@ -386,6 +393,298 @@ function Rendre-FichiersDeposes {
     return $nombre
 }
 
+function Test-DroitEcriture {
+    <# Vrai si ce masque de droits permet de modifier un dossier ou ce qu'il contient. #>
+    param([long]$Droits)
+    # Écrire 0x2, ajouter 0x4, attributs étendus 0x10, supprimer un enfant 0x40, attributs
+    # 0x100, supprimer 0x10000, changer les droits 0x40000, prendre possession 0x80000, et les
+    # droits génériques « tout » 0x10000000 et « écriture » 0x40000000.
+    $masque = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    return (($Droits -band $masque) -ne 0)
+}
+
+function Test-DroitDeplacement {
+    <#
+        Vrai si ce masque de droits permet de renommer ou de supprimer le dossier, ou ce qu'il
+        contient directement : c'est ce qu'il faut pour mettre un autre dossier à sa place.
+    #>
+    param([long]$Droits)
+    # Supprimer un enfant 0x40, supprimer 0x10000, changer les droits 0x40000, prendre
+    # possession 0x80000, et le droit générique « tout » 0x10000000.
+    $masque = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+    return (($Droits -band $masque) -ne 0)
+}
+
+function Droits-SansEcriture {
+    <#
+        Ce qu'il reste d'un masque de droits une fois retiré tout ce qui permet de modifier :
+        lire, parcourir, exécuter. Rend 0 s'il ne reste rien d'utile.
+    #>
+    param([long]$Droits)
+    # Ramené à 32 bits sans signe : le bit de poids fort (lecture générique) rend le nombre négatif.
+    $masque = $Droits -band 4294967295
+    # « Tout » générique contient la lecture et l'exécution : on les garde sous leur nom générique.
+    if (($masque -band 268435456) -ne 0) { $masque = $masque -bor 2147483648 -bor 536870912 }
+    $ecriture = 2 -bor 4 -bor 16 -bor 64 -bor 256 -bor 65536 -bor 262144 -bor 524288 -bor 268435456 -bor 1073741824
+    $reste = $masque -band (4294967295 - $ecriture)
+    # Lire 0x1, attributs étendus 0x8, parcourir 0x20, attributs 0x80, lecture et exécution génériques.
+    $utile = 1 -bor 8 -bor 32 -bor 128 -bor 2147483648 -bor 536870912
+    if (($reste -band $utile) -eq 0) { return [long]0 }
+    return [long]$reste
+}
+
+function Masque-Entier {
+    <# Le même masque de droits, sur 32 bits signés : la forme qu'attend Windows. #>
+    param([long]$Droits)
+    $masque = $Droits -band 4294967295
+    if ($masque -ge 2147483648) { return [int]($masque - 4294967296) }
+    return [int]$masque
+}
+
+function Test-CompteSur {
+    <#
+        Vrai pour un compte qui administre déjà la machine : le système, les administrateurs,
+        l'installeur de Windows, le compte « Administrateur », les administrateurs du domaine
+        et de l'entreprise — et « créateur propriétaire », qui ne désigne personne en soi.
+        Tout autre compte est tenu pour ordinaire.
+    #>
+    param([string]$Sid)
+    $surs = @('S-1-5-18', 'S-1-5-32-544', 'S-1-3-0',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    return (($surs -contains $Sid) -or ($Sid -match '^S-1-5-21-[0-9-]+-(500|512|519)$'))
+}
+
+function Plan-RestrictionDossier {
+    <#
+        Ce qu'il faut changer aux droits d'un dossier pour que les comptes ordinaires ne
+        puissent plus le modifier LUI-MÊME — ni y créer, ni le renommer, ni le supprimer —
+        sans rien changer à ce qu'ils peuvent faire dans ses sous-dossiers.
+
+        Le service tourne avec les droits du système depuis un sous-dossier de celui-ci. Qui
+        peut renommer le dossier parent peut, service arrêté, en mettre un autre à sa place :
+        au démarrage suivant, le service exécute ce qu'on lui a préparé.
+
+        Pour chaque règle qui donne à un compte ordinaire un droit de modification sur le
+        dossier, le plan la retire et pose à la place :
+          - sur le dossier lui-même, ce qu'elle donnait en lecture ;
+          - pour les sous-dossiers et les fichiers, exactement ce qu'elle leur transmettait.
+        Les règles qui ne valent que pour les sous-dossiers ne sont pas touchées.
+
+        Reçoit le propriétaire et les règles sous une forme simple (voir Lire-Droits) et rend
+        le plan, sans rien exécuter.
+    #>
+    param([string]$Proprietaire, [object[]]$Regles)
+    $parCompte = [ordered]@{}
+    foreach ($regle in @($Regles)) {
+        if (-not $regle -or "$($regle.Type)" -ne 'Allow') { continue }
+        $sid = "$($regle.Sid)"
+        if (-not $sid -or (Test-CompteSur $sid)) { continue }
+        # Propagation 2 = « hérité seulement » : la règle ne vaut pas pour ce dossier.
+        if (([int]$regle.Propagation -band 2) -ne 0) { continue }
+        if (-not (Test-DroitEcriture ([long]$regle.Droits))) { continue }
+        if (-not $parCompte.Contains($sid)) { $parCompte[$sid] = @() }
+        $parCompte[$sid] += $regle
+    }
+    $comptes = @()
+    foreach ($sid in @($parCompte.Keys)) {
+        $lecture = [long]0
+        $ajouts = @()
+        foreach ($regle in $parCompte[$sid]) {
+            $lecture = $lecture -bor (Droits-SansEcriture ([long]$regle.Droits))
+            # Héritage : 1 = sous-dossiers, 2 = fichiers. La même règle, mais pour eux seuls.
+            if ([int]$regle.Heritage -ne 0) {
+                $ajouts += [pscustomobject]@{
+                    Droits = ([long]$regle.Droits -band 4294967295)
+                    Heritage = [int]$regle.Heritage
+                    Propagation = ([int]$regle.Propagation -bor 2)
+                }
+            }
+        }
+        if ($lecture -ne 0) {
+            $ajouts = @([pscustomobject]@{ Droits = $lecture; Heritage = 0; Propagation = 0 }) + $ajouts
+        }
+        $comptes += [pscustomobject]@{ Sid = $sid; Retirer = @($parCompte[$sid]); Ajouter = @($ajouts) }
+    }
+    return [pscustomobject]@{
+        PrendrePossession = [bool]($Proprietaire -and -not (Test-CompteSur $Proprietaire))
+        Comptes = @($comptes)
+    }
+}
+
+function Comptes-PouvantDeplacer {
+    <#
+        Les comptes ordinaires qui peuvent renommer ou supprimer ce dossier, ou ce qu'il
+        contient directement : son propriétaire s'il n'administre pas la machine, et ceux à
+        qui une règle en donne le droit. Sert à signaler un dossier situé plus haut que celui
+        qu'on verrouille, sans y toucher.
+    #>
+    param([string]$Proprietaire, [object[]]$Regles)
+    $comptes = @()
+    if ($Proprietaire -and -not (Test-CompteSur $Proprietaire)) { $comptes += $Proprietaire }
+    foreach ($regle in @($Regles)) {
+        if (-not $regle -or "$($regle.Type)" -ne 'Allow') { continue }
+        $sid = "$($regle.Sid)"
+        if (-not $sid -or (Test-CompteSur $sid)) { continue }
+        if (([int]$regle.Propagation -band 2) -ne 0) { continue }
+        if (Test-DroitDeplacement ([long]$regle.Droits)) { $comptes += $sid }
+    }
+    return @($comptes | Select-Object -Unique)
+}
+
+function Lire-Droits {
+    <#
+        Droits d'un dossier : l'objet de Windows, le propriétaire, et les règles d'accès sous
+        une forme simple — identifiant de sécurité, masque de droits, type, héritage
+        (1 = sous-dossiers, 2 = fichiers), propagation (1 = un seul niveau, 2 = hérité
+        seulement). Rend $null si les droits sont illisibles.
+    #>
+    param([string]$Chemin)
+    try {
+        $type = [Security.Principal.SecurityIdentifier]
+        $acl = Get-Acl -LiteralPath $Chemin
+        $regles = @()
+        foreach ($regle in $acl.GetAccessRules($true, $true, $type)) {
+            $regles += [pscustomobject]@{
+                Sid = $regle.IdentityReference.Value
+                Droits = [long][int]$regle.FileSystemRights
+                Type = "$($regle.AccessControlType)"
+                Heritage = [int]$regle.InheritanceFlags
+                Propagation = [int]$regle.PropagationFlags
+                Source = $regle
+            }
+        }
+        return [pscustomobject]@{ Acl = $acl; Proprietaire = $acl.GetOwner($type).Value; Regles = $regles }
+    } catch { return $null }
+}
+
+function Ecrire-Droits {
+    <#
+        Écrit sur le dossier ce qui a changé dans ses droits, et cela seulement, en une fois :
+        les règles d'accès si elles ont changé, le propriétaire s'il a changé. Set-Acl, lui,
+        réécrit aussi le propriétaire en place, ce que Windows refuse quand ce n'est pas un
+        compte d'administration.
+    #>
+    param([string]$Chemin, $Acl)
+    $dossier = New-Object IO.DirectoryInfo($Chemin)
+    # Windows PowerShell porte la méthode sur le dossier ; PowerShell 7 la range à part.
+    if ($dossier.PSObject.Methods['SetAccessControl']) { $dossier.SetAccessControl($Acl) }
+    else { [IO.FileSystemAclExtensions]::SetAccessControl($dossier, $Acl) }
+}
+
+function Sid-Administrateurs {
+    <# Le groupe des administrateurs, sous la forme qu'attend Windows pour un propriétaire. #>
+    return (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))
+}
+
+function Restreindre-DossierParent {
+    <#
+        Retire aux comptes ordinaires le droit de modifier ce dossier lui-même, d'après
+        Plan-RestrictionDossier. Rien ne change plus bas : les sous-dossiers et les fichiers
+        gardent leurs droits, et ce dont ils héritent.
+
+        En deux écritures, chacune d'un seul tenant — elle passe entière ou pas du tout :
+          1. les droits hérités du dossier du dessus deviennent des droits propres à
+             celui-ci, à l'identique : c'est ce qui permet de les réécrire ;
+          2. les règles du plan sont retirées et remplacées, le propriétaire changé au besoin.
+        Les droits d'avant sont d'abord écrits dans un fichier, avec de quoi les remettre.
+
+        Rend un objet. Etat :
+          'ignore'     dossier du système, racine d'un disque ou dossier absent
+          'lien'       le chemin est un lien vers un autre dossier : rien n'est fait
+          'illisible'  les droits n'ont pas pu être lus
+          'deja'       aucun compte ordinaire ne peut le modifier
+          'ouvert'     des comptes ordinaires le peuvent, et -Constater demandait de ne rien changer
+          'fait'       droits restreints, et relus
+          'echec'      la restriction a échoué
+        Comptes : les comptes ordinaires concernés. Sauvegarde : le fichier des droits d'avant.
+        Detail : en cas d'échec, ce que Windows a répondu.
+    #>
+    param([string]$Chemin, [string]$Sauvegardes, [switch]$Constater)
+    $rendu = {
+        param($etat, $comptes, $fichier, $detail)
+        [pscustomobject]@{ Etat = $etat; Comptes = @($comptes | Where-Object { $_ } | Select-Object -Unique); Sauvegarde = $fichier; Detail = $detail }
+    }
+    if (-not (Test-DossierDedie $Chemin) -or -not (Test-Path -LiteralPath $Chemin -PathType Container)) {
+        return (& $rendu 'ignore' @() $null)
+    }
+    if (Test-Lien $Chemin) { return (& $rendu 'lien' @() $null) }
+    $droits = Lire-Droits $Chemin
+    if (-not $droits) { return (& $rendu 'illisible' @() $null) }
+    $plan = Plan-RestrictionDossier -Proprietaire $droits.Proprietaire -Regles $droits.Regles
+    $comptes = @($plan.Comptes | ForEach-Object { $_.Sid })
+    if ($plan.PrendrePossession) { $comptes += $droits.Proprietaire }
+    if ($comptes.Count -eq 0) { return (& $rendu 'deja' @() $null) }
+    if ($Constater) { return (& $rendu 'ouvert' $comptes $null) }
+
+    # Avant tout changement : les droits tels qu'ils sont, et de quoi les remettre.
+    $fichier = $null
+    try {
+        $sddl = "$($droits.Acl.Sddl)"
+        if (-not $sddl) { throw 'Droits impossibles à transcrire.' }
+        $cite = $Chemin.Replace("'", "''")
+        $nom = Split-Path -Leaf $Chemin.TrimEnd('\', '/')
+        $fichier = Join-Path $Sauvegardes ('droits-{0}-avant-{1:yyyyMMdd-HHmmss}.txt' -f $nom, (Get-Date))
+        Ecrire-Fichier -Chemin $fichier -Lignes @(
+            "Droits de $Chemin avant leur restriction par l'installeur de NetSchema, le $(Get-Date -Format 'yyyy-MM-dd HH:mm').",
+            '',
+            'Pour revenir aux droits hérités du dossier du dessus — ceux d''un dossier que personne',
+            'n''a réglé à la main —, dans une console ouverte en administrateur :',
+            '',
+            "    icacls `"$Chemin`" /reset",
+            '',
+            'Pour remettre exactement les règles d''avant, dans Windows PowerShell (powershell.exe)',
+            'ouvert en administrateur. Le propriétaire, lui, reste le groupe des administrateurs.',
+            '',
+            "    `$acl = Get-Acl -LiteralPath '$cite'",
+            "    `$acl.SetSecurityDescriptorSddlForm('$sddl', 'Access')",
+            "    (Get-Item -LiteralPath '$cite' -Force).SetAccessControl(`$acl)"
+        )
+    } catch {
+        # Sans trace des droits d'avant, on ne change rien.
+        return (& $rendu 'echec' $comptes $null "Les droits d'avant n'ont pas pu être notés ($($_.Exception.Message)) : rien n'a été changé.")
+    }
+
+    try {
+        $acl = $droits.Acl
+        if (@($plan.Comptes).Count -gt 0) {
+            if (-not $acl.AreAccessRulesProtected) {
+                # 1. Copie à l'identique des droits hérités : personne n'y gagne ni n'y perd rien.
+                $acl.SetAccessRuleProtection($true, $true)
+                Ecrire-Droits -Chemin $Chemin -Acl $acl
+                $droits = Lire-Droits $Chemin
+                if (-not $droits) { throw 'Droits illisibles après la copie des droits hérités.' }
+                $acl = $droits.Acl
+                $plan = Plan-RestrictionDossier -Proprietaire $droits.Proprietaire -Regles $droits.Regles
+            }
+            # 2. Les règles du plan, retirées puis remplacées.
+            foreach ($compte in @($plan.Comptes)) {
+                $identite = $compte.Retirer[0].Source.IdentityReference
+                foreach ($regle in @($compte.Retirer)) { $acl.RemoveAccessRuleSpecific($regle.Source) | Out-Null }
+                foreach ($ajout in @($compte.Ajouter)) {
+                    $nouvelle = $acl.AccessRuleFactory($identite, (Masque-Entier $ajout.Droits), $false,
+                        [Security.AccessControl.InheritanceFlags]$ajout.Heritage,
+                        [Security.AccessControl.PropagationFlags]$ajout.Propagation,
+                        [Security.AccessControl.AccessControlType]::Allow)
+                    $acl.AddAccessRule($nouvelle) | Out-Null
+                }
+            }
+        }
+        # Le propriétaire d'un dossier peut toujours en réécrire les droits.
+        if ($plan.PrendrePossession) { $acl.SetOwner((Sid-Administrateurs)) | Out-Null }
+        Ecrire-Droits -Chemin $Chemin -Acl $acl
+    } catch {
+        return (& $rendu 'echec' $comptes $fichier $_.Exception.Message)
+    }
+
+    # Le résultat est relu : on ne dit « fait » que si plus aucun compte ordinaire ne peut modifier.
+    $apres = Lire-Droits $Chemin
+    if ($apres) {
+        $reste = Plan-RestrictionDossier -Proprietaire $apres.Proprietaire -Regles $apres.Regles
+        if (-not $reste.PrendrePossession -and @($reste.Comptes).Count -eq 0) { return (& $rendu 'fait' $comptes $fichier) }
+    }
+    return (& $rendu 'echec' $comptes $fichier 'Après écriture, la relecture montre encore des droits de modification.')
+}
+
 function Masquer-Secret {
     <#
         Une ligne de configuration, sa valeur masquée si le nom annonce un secret. Le rapport
@@ -535,6 +834,7 @@ function Rapport-Diagnostic {
             ForEach-Object { Masquer-Secret $_ }
     }
     Bloc 'Droits du dossier installé' { (Invoke-Externe -Fichier 'icacls' -Arguments @($InstallDir)).Sortie }
+    Bloc 'Droits du dossier qui le contient' { (Invoke-Externe -Fichier 'icacls' -Arguments @((Split-Path -Parent $InstallDir))).Sortie }
     Bloc 'Dossier de données' { Get-ChildItem $DataDir -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime }
     Bloc 'Ports en écoute' { (Invoke-Externe -Fichier 'netstat' -Arguments @('-ano')).Sortie -split "`r?`n" | Select-String ":$Port" }
     Bloc 'Santé du service' { try { Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 5 } catch { $_.Exception.Message } }
@@ -588,6 +888,9 @@ function Installation {
     $version = Get-VersionNode
     if ($version -and $version -ge [version]'20.11.0') {
         Ok "Node.js $version déjà présent."
+        if ($version -lt [version]'22.15.0') {
+            Info 'À partir de Node.js 22.15, le service refuse en plus tout fichier trouvé hors de son dossier : pensez-y à la prochaine mise à jour de Node.js.'
+        }
     } elseif ($SansNode) {
         throw "Node.js 20.11 ou plus récent est requis (trouvé : $(if ($version) { $version } else { 'aucun' }))."
     } else {
@@ -687,6 +990,40 @@ Ou bien indiquez le dépôt : .\Installer-NetSchema.ps1 -SourceRoot C:\Sources\T
     $racineDonnees = [IO.Path]::GetDirectoryName($DataDir)
     if ((Split-Path -Leaf $racineDonnees) -ieq 'NetSchema') { Reserver-Dossier -Chemin $racineDonnees | Out-Null }
     Reserver-Dossier -Chemin (Join-Path $racineDonnees 'logs') | Out-Null
+
+    # Le dossier qui contient l'installation. Le service s'exécute avec les droits du système
+    # depuis $InstallDir : qui peut renommer le dossier du dessus peut, service arrêté, en
+    # mettre un autre à sa place. Seul ce dossier-là est modifié ; plus haut, on signale.
+    $lisible = { param($sid) $nom = Nom-Compte $sid; if ($nom) { $nom } else { $sid } }
+    $parent = Split-Path -Parent $InstallDir
+    $etatParent = Restreindre-DossierParent -Chemin $parent -Sauvegardes (Join-Path $racineDonnees 'logs') -Constater:$LaisserDossierParent
+    $nomsParent = (@($etatParent.Comptes | ForEach-Object { & $lisible $_ }) -join ', ')
+    switch ($etatParent.Etat) {
+        'deja' { Ok "Dossier $parent : aucun compte ordinaire ne peut le modifier." }
+        'fait' {
+            Ok "Dossier $parent : les comptes ordinaires ($nomsParent) ne peuvent plus y créer, le renommer ni le supprimer. Rien ne change dans ses sous-dossiers."
+            Info "Droits d'avant, et de quoi les remettre : $($etatParent.Sauvegarde)"
+        }
+        'ouvert' { Avert "Des comptes ordinaires ($nomsParent) peuvent modifier $parent, et -LaisserDossierParent demandait de ne pas y toucher : s'ils peuvent le renommer, ils peuvent mettre un autre dossier à la place de $InstallDir." }
+        'echec' {
+            Avert "Les droits de $parent n'ont pas pu être restreints : des comptes ordinaires ($nomsParent) peuvent encore le modifier. Vérifiez-les (icacls `"$parent`")."
+            if ($etatParent.Detail) { Info "Raison : $($etatParent.Detail)" }
+        }
+        'illisible' { Avert "Les droits de $parent n'ont pas pu être lus : vérifiez qu'aucun compte ordinaire ne peut le modifier (icacls `"$parent`")." }
+        'lien' { Avert "$parent est un lien vers un autre dossier : ses droits n'ont été ni vérifiés ni modifiés." }
+    }
+    $ancetre = Split-Path -Parent $parent
+    while ($ancetre -and (Test-DossierDedie $ancetre)) {
+        $droitsAncetre = $null
+        if (-not (Test-Lien $ancetre)) { $droitsAncetre = Lire-Droits $ancetre }
+        if ($droitsAncetre) {
+            $risque = @(Comptes-PouvantDeplacer -Proprietaire $droitsAncetre.Proprietaire -Regles $droitsAncetre.Regles)
+            if ($risque.Count -gt 0) {
+                Avert "Plus haut, $ancetre peut être renommé ou supprimé par des comptes ordinaires ($((@($risque | ForEach-Object { & $lisible $_ })) -join ', ')) : ses droits n'ont pas été modifiés, vérifiez-les (icacls `"$ancetre`")."
+            }
+        }
+        $ancetre = Split-Path -Parent $ancetre
+    }
 
     foreach ($ancien in $aVider) { $liens += (Retirer-Liens (Join-Path $InstallDir $ancien)) }
     if ($liens -gt 0) {
