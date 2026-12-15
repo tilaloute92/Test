@@ -95,6 +95,7 @@ export function GuideView() {
   const setDuplicateOpen = useDiagram((s) => s.setDuplicateOpen)
   const setVueLogique = useDiagram((s) => s.setVueLogique)
   const loadSample = useDiagram((s) => s.loadSample)
+  const ouvrirModeles = useDiagram((s) => s.ouvrirModeles)
   const run = useDiagram((s) => s.runVoiceCommand)
   const notify = useDiagram((s) => s.notify)
 
@@ -127,9 +128,12 @@ export function GuideView() {
           </P>
           <ol className="flex flex-col gap-2">
             <Step n={1}>
-              Partez d'une <b>architecture type</b> : un plan vide en propose sept (petit site,
-              campus trois niveaux, salle serveurs spine-leaf…), posées, nommées et raccordées
-              d'un clic. Si les équipements existent déjà dans l'inventaire, <b>reprenez-les</b>{' '}
+              Partez d'un <b>modèle préparé</b> : dix infrastructures complètes, du petit bureau
+              au centre de données, avec leurs zones, leurs VLAN, leur plan d'adressage et leur
+              matrice de flux (<i>Un modèle préparé…</i> sur l'accueil, ou le volet{' '}
+              <i>Modèles</i> de la bibliothèque). Ou d'une <b>ossature</b> : un plan vide en
+              propose sept (petit site, campus trois niveaux, salle serveurs spine-leaf…),
+              posées, nommées et raccordées d'un clic. Si les équipements existent déjà dans l'inventaire, <b>reprenez-les</b>{' '}
               : ils arrivent avec leurs fiches et leurs liaisons. Ou posez-les un à un : glissez-les
               depuis la palette, ou dites-les (« ajoute deux switchs cœur et quatre switchs
               d'accès »).
@@ -157,6 +161,66 @@ export function GuideView() {
             Le travail en cours est conservé dans le stockage local du navigateur. Pour le
             transporter d'un poste à l'autre, exportez le JSON : c'est le format qui contient
             tout (positions, liaisons, VLAN, baies, inventaire).
+          </Note>
+        </>
+      ),
+    },
+    {
+      id: 'modeles',
+      title: 'Modèles de schémas',
+      keywords:
+        'modele modeles template templates gabarit schema prepare pret exemple infrastructure type petit bureau pme siege agence vpn dmz publication web salle serveurs campus multi-sites sd-wan centre de donnees datacenter spine leaf niveau simple complexe galerie',
+      body: (
+        <>
+          <P>
+            Dix infrastructures préparées, de la plus simple à la plus complexe. Chacune arrive
+            complète : équipements nommés et raccordés, zones, VLAN et plan d'adressage, grappes
+            de haute disponibilité, matrice de flux. On ouvre celle qui ressemble à la sienne,
+            puis on l'adapte.
+          </P>
+          <List
+            items={[
+              <>
+                <b>Niveau 1 · Essentiel</b> — <i>Petit bureau</i> : une box, un switch, le Wi-Fi,
+                un NAS et sa copie hors site.
+              </>,
+              <>
+                <b>Niveau 2 · Cloisonné</b> — <i>Bureau cloisonné</i> (un pare-feu, trois VLAN),{' '}
+                <i>Siège et agence reliés par VPN</i>, <i>PME sur un site</i> (cœur de réseau,
+                deux étages, serveurs derrière le pare-feu).
+              </>,
+              <>
+                <b>Niveau 3 · Redondé</b> — <i>Siège redondé</i> (deux opérateurs, pare-feu en
+                grappe, cœur en paire) et <i>Publication web en DMZ</i> (répartiteurs, web,
+                applications et données en zones séparées).
+              </>,
+              <>
+                <b>Niveau 4 · Structuré</b> — <i>Salle serveurs virtualisée</i> (hyperviseurs,
+                double fabrique de stockage, sauvegarde immuable, baies) et{' '}
+                <i>Campus à trois niveaux</i> (cœur, distribution par bâtiment, accès).
+              </>,
+              <>
+                <b>Niveau 5 · Étendu</b> — <i>Entreprise multi-sites</i> (siège, site de secours,
+                agences en SD-WAN, cloud) et <i>Centre de données spine-leaf</i>.
+              </>,
+            ]}
+          />
+          <P>
+            La galerie montre pour chaque modèle un aperçu, ses chiffres, à qui il s'adresse et
+            ce qu'il faut savoir avant de s'en servir. Un modèle se pose sur la page ouverte si
+            elle est vide, sinon sur une <b>nouvelle page</b> : il n'écrase jamais un schéma, et{' '}
+            <Keys>Ctrl</Keys>+<Keys>Z</Keys> le retire.
+          </P>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Btn variant="primary" onClick={() => openIn('diagram', ouvrirModeles)}>
+              Ouvrir la galerie des modèles
+            </Btn>
+          </div>
+          <Note>
+            Les modèles ne citent ni constructeur, ni modèle, ni numéro de série, ni nom de
+            port : c'est votre matériel qui les donnera. Les noms, les adresses et les numéros
+            de VLAN sont des propositions à remplacer. Aux niveaux 1 et 2 rien n'est doublé :
+            l'audit le signale, et c'est voulu.
           </Note>
         </>
       ),
@@ -568,6 +632,12 @@ deux onduleurs`}</pre>
             Le placement automatique range les équipements par couches — Internet/WAN,
             périmètre, sécurité, cœur, distribution, accès… Chaque couche a désormais un{' '}
             <b>cadre en pointillés</b> que l'on peut reprendre à la main.
+          </P>
+          <P>
+            Dans une couche, chaque équipement se range en face de ceux auxquels il est relié :
+            un switch au-dessus de ses serveurs, une borne à côté de son switch. Dès qu'un
+            schéma compte <b>deux sites</b>, chacun reçoit sa colonne — ses couches s'empilent
+            à la verticale, et Internet ou les opérateurs coiffent l'ensemble.
           </P>
           <List
             items={[

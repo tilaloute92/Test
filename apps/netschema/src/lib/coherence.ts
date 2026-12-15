@@ -56,6 +56,8 @@ const ROUTE = new Set([
   'ngfw',
   'core-switch',
   'spine',
+  // Dans une fabrique routée, la passerelle des VLAN est portée par les leafs.
+  'leaf',
   'loadbalancer',
   'vpn-concentrator',
   'wan',

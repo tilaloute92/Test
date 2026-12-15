@@ -7,9 +7,9 @@ import { Btn } from './ui'
  *
  * Un plan vide n'affichait qu'une consigne — « glissez un équipement depuis la palette » —
  * et laissait poser les vingt premières boîtes une à une. Il propose maintenant ce qui va
- * plus vite : partir d'une architecture type, reprendre des équipements déjà enregistrés
- * dans l'inventaire, décrire le réseau en une phrase, le dicter, ou importer une liste. La
- * palette reste là pour qui préfère dessiner.
+ * plus vite : partir d'une architecture type, ouvrir un modèle préparé, reprendre des
+ * équipements déjà enregistrés dans l'inventaire, décrire le réseau en une phrase, le dicter,
+ * ou importer une liste. La palette reste là pour qui préfère dessiner.
  *
  * Le fond laisse passer la souris : on peut toujours glisser un équipement sur le plan,
  * y compris au-dessus de ce panneau.
@@ -56,6 +56,20 @@ export function DepartVide() {
             </li>
           ))}
         </ul>
+
+        <button
+          type="button"
+          onClick={() => store().ouvrirModeles()}
+          className="flex w-full items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-left transition hover:border-blue-400 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-100"
+        >
+          <span>
+            <span className="block text-[13px] font-medium text-slate-800">Ouvrir un modèle préparé…</span>
+            <span className="block text-[11.5px] leading-snug text-slate-500">
+              Dix schémas finis, du petit bureau au centre de données : zones, VLAN, adressage et flux déjà en place.
+            </span>
+          </span>
+          <span aria-hidden className="text-[15px] text-blue-600">›</span>
+        </button>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
           <Btn variant="primary" onClick={() => store().setAssistantOpen(true)} title="Décrire l’architecture en français (Ctrl+J)">

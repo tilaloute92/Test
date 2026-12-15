@@ -306,6 +306,7 @@ function buildItems(query: string, svgRef: React.RefObject<SVGSVGElement | null>
       hint: 'export',
       run: () => svgRef.current && void downloadPng(svgRef.current, `${slugify(store().diagram.title)}.png`, 2),
     },
+    { id: 'modeles', label: 'Ouvrir un modèle de schéma préparé…', hint: 'projet', run: () => store().ouvrirModeles() },
     { id: 'sample', label: 'Charger le schéma d’exemple', hint: 'projet', run: () => store().loadSample() },
     { id: 'new', label: 'Nouveau schéma', hint: 'projet', run: () => store().newDiagram() },
   ]

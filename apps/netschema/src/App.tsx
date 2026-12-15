@@ -37,6 +37,8 @@ const FlowsView = lazy(() => import('./components/FlowsView').then((m) => ({ def
 const DossierView = lazy(() => import('./components/DossierView').then((m) => ({ default: m.DossierView })))
 const DiscoveryView = lazy(() => import('./components/DiscoveryView').then((m) => ({ default: m.DiscoveryView })))
 const GuideView = lazy(() => import('./components/GuideView').then((m) => ({ default: m.GuideView })))
+// La galerie des modèles porte dix schémas complets : elle attend qu'on la demande.
+const GalerieModeles = lazy(() => import('./components/GalerieModeles'))
 
 /** Languette de réouverture d'un bandeau masqué. */
 function Languette({ cote, onClick }: { cote: 'gauche' | 'droite'; onClick: () => void }) {
@@ -62,6 +64,7 @@ export default function App() {
   const svgRef = useRef<SVGSVGElement>(null)
   const toast = useDiagram((s) => s.toast)
   const appView = useDiagram((s) => s.appView)
+  const modelesOuverts = useDiagram((s) => s.modelesOuverts)
   const interfaceUi = useDiagram((s) => s.interfaceUi)
   const apparence = useDiagram((s) => s.apparence)
   const paletteOpen = useDiagram((s) => s.paletteOpen)
@@ -257,6 +260,7 @@ export default function App() {
         store.setCommandOpen(false)
         store.setImportOpen(false)
         store.fermerReprise()
+        store.fermerModeles()
         store.setExportHtmlOuvert(false)
         store.fermerFiche()
         store.setAssistantOpen(false)
@@ -297,6 +301,11 @@ export default function App() {
       <CommandPalette svgRef={svgRef} />
       <QuickImportDialog />
       <RepriseDialog />
+      {modelesOuverts && (
+        <Suspense fallback={null}>
+          <GalerieModeles />
+        </Suspense>
+      )}
       <ExportHtmlDialog />
       <AssistantPanel />
       <DuplicateDialog />

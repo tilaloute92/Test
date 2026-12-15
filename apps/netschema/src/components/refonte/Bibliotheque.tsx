@@ -186,6 +186,17 @@ export function Bibliotheque() {
 
       {volet === 'modeles' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-2.5">
+          <button
+            type="button"
+            onClick={() => useDiagram.getState().ouvrirModeles()}
+            className="mb-3 w-full rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-2 text-left transition hover:border-blue-400 hover:bg-blue-50"
+          >
+            <span className="block text-[12.5px] font-semibold text-slate-800">Schémas préparés…</span>
+            <span className="block pt-0.5 text-[11.5px] leading-snug text-slate-500">
+              Dix schémas finis, du plus simple au plus complexe, avec aperçu. Ils s’ouvrent sur une page libre.
+            </span>
+          </button>
+          <h3 className="pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ossatures</h3>
           <p className="pb-2 text-[11.5px] leading-snug text-slate-500">
             Une architecture complète en un clic, à compléter ensuite.{' '}
             {vide ? 'Le plan est vide : elle s’y posera et sera cadrée.' : 'Elle s’ajoute à ce qui est déjà sur le plan.'}

@@ -461,6 +461,14 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
                 }}
               />
               <MenuItem
+                label="Modèles préparés…"
+                hint="Dix schémas finis, du plus simple au plus complexe"
+                onClick={() => {
+                  fermer()
+                  store().ouvrirModeles()
+                }}
+              />
+              <MenuItem
                 label="Charger l’exemple"
                 hint="L’architecture de démonstration"
                 onClick={() => {

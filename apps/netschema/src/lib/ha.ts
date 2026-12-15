@@ -38,6 +38,28 @@ const SEVERITY_WEIGHT: Record<Severity, number> = { critique: 12, avertissement:
 const QUORUM_KINDS = new Set<string>(['hypervisor', 'storage', 'server', 'backup', 'witness'])
 const SEVERITY_ORDER: Record<Severity, number> = { critique: 0, avertissement: 1, info: 2 }
 
+/**
+ * Ce qui commute. Une borne Wi-Fi ou un contrôleur partage la couche « Accès » avec le switch
+ * qui le dessert : ce switch est bien son amont, même s'il n'est pas dans une couche plus haute.
+ */
+const COMMUTATEURS = new Set<string>(['core-switch', 'switch', 'access-switch', 'spine', 'leaf', 'industrial-switch'])
+
+/**
+ * Une borne n'a qu'un câble, par construction : sa redondance est le recouvrement radio des
+ * bornes voisines. Lui conseiller un second lien montant ne décrit aucun défaut.
+ */
+const BORNES = new Set<string>(['wifi', 'wifi7', 'dect'])
+
+/**
+ * Équipements qui n'ont pas d'amont, par construction.
+ *
+ * Un switch Fibre Channel relie des serveurs à une baie, et rien au-dessus : sa redondance est
+ * la seconde fabrique, pas un lien montant. Une épine dorsale (spine) ne se raccorde qu'aux
+ * leafs, et c'est par les leafs de bordure que la fabrique sort : lui réclamer un lien montant
+ * reviendrait à signaler toute fabrique spine-leaf correctement câblée.
+ */
+const SANS_AMONT = new Set<string>(['san-switch', 'spine'])
+
 const trimmed = (value?: string) => value?.trim() ?? ''
 
 /** Liaisons qui transportent réellement le trafic (hors battement de cœur, réplication, OOB, énergie). */
@@ -497,14 +519,16 @@ export function auditDiagram(diagram: Diagram): HaReport {
   // 3. Simple attachement : un seul lien montant vers la couche inférieure
   for (const node of infrastructure) {
     const rank = rankOf(node.kind, node.rank)
-    if (rank <= 1) continue
+    if (rank <= 1 || SANS_AMONT.has(node.kind)) continue
     const uplinks = new Set(
       transport
         .filter((l) => l.from === node.id || l.to === node.id)
         .map((l) => (l.from === node.id ? l.to : l.from))
         .filter((id) => {
           const peer = byId.get(id)
-          return peer ? rankOf(peer.kind, peer.rank) < rank : false
+          if (!peer) return false
+          const rangVoisin = rankOf(peer.kind, peer.rank)
+          return rangVoisin < rank || (rangVoisin === rank && COMMUTATEURS.has(peer.kind) && !COMMUTATEURS.has(node.kind))
         }),
     )
     if (uplinks.size === 0) {
@@ -526,7 +550,7 @@ export function auditDiagram(diagram: Diagram): HaReport {
           nodeIds: [node.id],
         })
       }
-    } else if (uplinks.size === 1) {
+    } else if (uplinks.size === 1 && !BORNES.has(node.kind)) {
       // Le double attachement est la règle pour le cœur et la distribution ; en couche
       // d'accès il reste un conseil, rarement appliqué à chaque prise.
       add({

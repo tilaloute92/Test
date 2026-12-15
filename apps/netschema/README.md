@@ -66,8 +66,9 @@ ligne au-dessus et une ligne au-dessous.
   recherche par nom ou par mot-clé (« k8s », « sd-wan », « pare-feu »), les types posés
   récemment en tête ;
   un clic pose l'équipement, un glisser le pose où l'on veut. Les tuiles reprennent
-  l'apparence du plan : pictogrammes en cartes, silhouettes — ou vos images — en symboles. *Modèles* : des
-  architectures prêtes à adapter. *Légende* : ce que veulent dire les traits des liaisons.
+  l'apparence du plan : pictogrammes en cartes, silhouettes — ou vos images — en symboles. *Modèles* : les
+  schémas préparés (dix infrastructures complètes, du petit bureau au centre de données) et
+  les ossatures à compléter. *Légende* : ce que veulent dire les traits des liaisons.
 - **Propriétés** (à droite) — quatre volets. *Sélection* : la fiche de ce qui est sélectionné,
   ouverte d'elle-même quand on clique un équipement, une liaison ou une note. *Schéma* : mise
   en page, lisibilité, document. *Analyse* : haute disponibilité, niveaux 2 et 3, impact
@@ -94,15 +95,28 @@ Le placement automatique (`src/lib/layout.ts`) fait le gros du travail :
    modifiable équipement par équipement dans l'inspecteur (« Couche pour le placement auto »).
    Les couches vides sont supprimées : un schéma sans pare-feu ne laisse pas de trou.
 2. **Ordre dans la couche** — quatre allers-retours de tri par barycentre font glisser chaque
-   équipement en face de ses voisins, ce qui réduit fortement les croisements de liaisons.
+   équipement en face de ses voisins, ce qui réduit fortement les croisements de liaisons. Le
+   tri porte sur les positions réelles, et les voisins comptent quelle que soit la distance :
+   un serveur relié à un switch deux couches plus haut se range quand même dessous. Une borne
+   reliée à un switch de sa propre couche vient se ranger à côté de lui.
 3. **Regroupements** — site, zone et grappe HA rangent côte à côte, dans chaque couche, les
    équipements qui vont ensemble, avec un espacement resserré entre membres d'une même
-   grappe. Chaque groupe reçoit un cadre : site (trait plein), zone (pointillés), grappe
-   (rose, avec son adresse virtuelle). Un groupe étalé sur plusieurs couches est dessiné en
-   rangées soudées, pour ne jamais englober des équipements qui n'en font pas partie.
-4. **Positions** — les équipements sont répartis régulièrement et chaque couche est centrée.
-   Les espacements se règlent au curseur dans l'inspecteur, le sens des couches peut être
-   vertical (haut → bas) ou horizontal (gauche → droite).
+   grappe. C'est le groupe entier qui glisse vers ses voisins : les zones ne sont pas rangées
+   par ordre alphabétique mais là où vont leurs liaisons. Chaque groupe reçoit un cadre : site
+   (trait plein), zone (pointillés), grappe (rose, avec son adresse virtuelle). Un groupe
+   étalé sur plusieurs couches est dessiné en rangées soudées, pour ne jamais englober des
+   équipements qui n'en font pas partie.
+4. **Un site par colonne** — à partir de deux sites, chacun reçoit sa colonne : ses couches
+   s'empilent à la verticale les unes des autres, et deux sites ne se chevauchent sur aucune
+   rangée. Ce qui n'a pas de site coiffe l'ensemble quand il est seul sur sa couche (Internet,
+   les opérateurs, chacun au-dessus des sites qu'il dessert) ; mêlé à des équipements de site,
+   il part dans une colonne de fin (un témoin ou une copie dans le cloud).
+5. **Positions** — les rangées ne sont plus centrées une à une : chacune glisse en face de ses
+   voisines, sans changer d'ordre ni resserrer les écarts. Un switch se centre au-dessus de
+   ses serveurs, les postes se rangent sous leur switch d'accès, une grappe se déplace d'un
+   bloc. Rejouer le placement sur son propre résultat ne déplace plus rien. Les espacements
+   se règlent au curseur dans l'inspecteur, le sens des couches peut être vertical
+   (haut → bas) ou horizontal (gauche → droite).
 
 La part manuelle reste entière : on déplace n'importe quel équipement à la souris (aimantation
 sur une grille de 20 px), et **figer une position** (`Figer la position`) exclut définitivement
@@ -111,6 +125,50 @@ placement auto, figer ce qui est bien placé, relancer.
 
 Les liaisons sont tracées en orthogonal à angles arrondis (ou en direct), les câbles multiples
 entre deux mêmes équipements sont automatiquement étalés pour ne pas se superposer.
+
+## Modèles de schémas
+
+Dix infrastructures préparées, de la plus simple à la plus complexe : chacune arrive avec ses
+équipements nommés et raccordés, ses zones, ses VLAN et leur plan d'adressage, ses grappes de
+haute disponibilité et sa matrice de flux. On ouvre celle qui ressemble à la sienne, puis on
+l'adapte.
+
+| Niveau | Modèle | Ce qu'il montre |
+| --- | --- | --- |
+| 1 · Essentiel | **Petit bureau** | Une box, un switch, le Wi-Fi, un NAS et sa copie hors site |
+| 2 · Cloisonné | **Bureau cloisonné** | Un pare-feu et trois VLAN : bureautique, téléphonie, invités |
+| 2 · Cloisonné | **Siège et agence reliés par VPN** | Deux sites, un tunnel IPsec, les serveurs au siège |
+| 2 · Cloisonné | **PME sur un site** | Cœur de réseau, deux étages, six VLAN, serveurs derrière le pare-feu |
+| 3 · Redondé | **Siège redondé** | Deux opérateurs, pare-feu en grappe, cœur en paire, accès doublement attaché |
+| 3 · Redondé | **Publication web en DMZ** | Répartiteurs, serveurs web en DMZ, applications et données en zones séparées |
+| 4 · Structuré | **Salle serveurs virtualisée** | Trois hyperviseurs, stockage en double fabrique, sauvegarde immuable, deux chaînes électriques, trois baies |
+| 4 · Structuré | **Campus à trois niveaux** | Cœur, distribution par bâtiment, accès : le modèle hiérarchique, tout redondé |
+| 5 · Étendu | **Entreprise multi-sites** | Siège redondé, site de secours, deux agences en SD-WAN, ressources dans le cloud |
+| 5 · Étendu | **Centre de données spine-leaf** | Fabrique routée, bordure filtrée, calcul, conteneurs et stockage sur leurs travées |
+
+**Les ouvrir** : *Un modèle préparé…* sur l'accueil, *Schémas préparés…* dans le volet
+*Modèles* de la bibliothèque, *Fichier → Modèles préparés…* dans l'interface classique, ou
+« modèle » dans la palette de commandes. La galerie range les modèles par niveau ; chacun
+montre son aperçu, ses chiffres (équipements, liaisons, VLAN, zones, sites, flux), à qui il
+s'adresse, ce qu'il contient et ce qu'il faut savoir avant de s'en servir.
+
+**Où il se pose** : sur la page ouverte si elle est vide, sinon sur une **nouvelle page** du
+document — un modèle n'écrase jamais un schéma. Un clic sur *Annuler* (Ctrl+Z) le retire.
+
+**Ce que les modèles ne contiennent pas, exprès** : ni constructeur, ni modèle, ni numéro de
+série, ni nom de port — c'est votre matériel qui les donnera. Les adresses publiques viennent
+des plages réservées à la documentation (RFC 5737), chaque modèle a sa plage privée, et les
+noms, adresses et numéros de VLAN sont des propositions à remplacer.
+
+**Ce que les relectures en disent** : chaque modèle passe la matrice de flux et les contrôles
+de cohérence de l'application sans constat. L'audit de haute disponibilité, lui, dit la vérité
+du niveau : aux niveaux 1 et 2 tout est point de passage obligé et il le signale ; à partir du
+niveau 3 il ne reste que ce qui est annoncé dans la fiche du modèle (une seule baie de stockage
+dans la salle serveurs ; un seul boîtier au site de secours et dans les agences du multi-sites).
+Les essais (`tools/tests/modeles.test.mjs`) tiennent ces promesses une à une.
+
+Le code est dans `src/lib/modeles.ts` (le registre) et `src/lib/modeles*.ts` (les schémas) ;
+la galerie dans `src/components/GalerieModeles.tsx`.
 
 ## Assistant de conception
 

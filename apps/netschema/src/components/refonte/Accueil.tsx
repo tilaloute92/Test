@@ -171,6 +171,18 @@ export function Accueil() {
 
           <p className="pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ou partir de</p>
           <ul className="grid grid-cols-2 gap-2 pt-1.5 md:grid-cols-4">
+            <li>
+              <button
+                type="button"
+                onClick={() => store().ouvrirModeles()}
+                className="flex h-full w-full flex-col gap-0.5 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-left transition hover:border-blue-400 hover:bg-blue-50"
+              >
+                <span className="text-[13px] font-medium text-slate-800">Un modèle préparé…</span>
+                <span className="line-clamp-2 text-[11.5px] leading-snug text-slate-500">
+                  Dix schémas finis, du petit bureau au centre de données.
+                </span>
+              </button>
+            </li>
             {ARCHITECTURES.map((architecture) => (
               <li key={architecture.id}>
                 <button

@@ -552,6 +552,16 @@ interface DiagramStore {
   repriseChoix: string[]
   ouvrirReprise: (choix?: string[]) => void
   fermerReprise: () => void
+  /** Galerie des modèles : des schémas préparés, du plus simple au plus complexe. */
+  modelesOuverts: boolean
+  ouvrirModeles: () => void
+  fermerModeles: () => void
+  /**
+   * Pose un schéma préparé. Sur la page ouverte si elle est libre — rien dessus, pas de
+   * verrou —, sinon sur une page neuve qui prend le nom du modèle : un modèle ne recouvre
+   * jamais un travail en cours. Le titre du document n'est pas touché.
+   */
+  poserModele: (modele: Diagram) => { noeuds: number; liaisons: number; nouvellePage: boolean }
   /**
    * Reprend sur une page des équipements déjà enregistrés ailleurs : leurs fiches, les
    * liaisons tracées entre eux, leurs baies, les VLAN qu'ils citent. Sur la page ouverte, ou
@@ -1925,6 +1935,60 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
   repriseChoix: [],
   ouvrirReprise: (choix = []) => set({ repriseOuverte: true, repriseChoix: choix }),
   fermerReprise: () => set({ repriseOuverte: false, repriseChoix: [] }),
+
+  modelesOuverts: false,
+  ouvrirModeles: () => set({ modelesOuverts: true }),
+  fermerModeles: () => set({ modelesOuverts: false }),
+
+  poserModele: (modele) => {
+    const avant = get().diagram
+    const libre =
+      !avant.locked &&
+      avant.nodes.length === 0 &&
+      avant.links.length === 0 &&
+      (avant.annotations ?? []).length === 0 &&
+      (avant.flows ?? []).length === 0 &&
+      (avant.vlans ?? []).length === 0 &&
+      (avant.racks ?? []).length === 0
+    if (libre) get().pushHistory()
+    else get().addPage(nomDePageLibre(get().pagesCompletes(), modele.title))
+    oublierVoix()
+    set((state) => {
+      // La page garde ce qui lui appartient — son nom d'onglet, son cartouche — et reçoit le
+      // contenu du modèle. Les positions sont calculées ici, avec les réglages de l'utilisateur.
+      const page: Diagram = {
+        ...state.diagram,
+        // Un onglet encore à son nom d'origine prend celui du modèle ; un nom choisi reste.
+        pageName:
+          libre && /^Schéma( \d+)?$/i.test(state.diagram.pageName ?? 'Schéma')
+            ? nomDePageLibre(state.pagesCompletes().filter((_, index) => index !== state.activePage), modele.title)
+            : state.diagram.pageName,
+        nodes: structuredClone(modele.nodes),
+        links: structuredClone(modele.links),
+        vlans: structuredClone(modele.vlans ?? []),
+        racks: structuredClone(modele.racks ?? []),
+        flows: structuredClone(modele.flows ?? []),
+        // Les rangées renommées par le modèle (« Calcul », « Stockage ») font partie de son dessin.
+        layerNames: modele.layerNames ? { ...modele.layerNames } : undefined,
+        annotations: [],
+      }
+      return {
+        diagram: autoLayoutOf(page, state.layout),
+        selectedNodes: [],
+        selectedLinks: [],
+        connectFrom: null,
+        dicteeVocale: null,
+        attenteVocale: false,
+        modelesOuverts: false,
+      }
+    })
+    get().setAppView('diagram')
+    get().fitView()
+    get().notify(
+      `Modèle « ${modele.title} » posé${libre ? '' : ' sur une nouvelle page'} : ${modele.nodes.length} équipements, ${modele.links.length} liaisons. Noms, adresses et VLAN sont des propositions à adapter.`,
+    )
+    return { noeuds: modele.nodes.length, liaisons: modele.links.length, nouvellePage: !libre }
+  },
 
   reprendreEquipements: (sources, noms, options = {}) => {
     const rien = { equipements: 0, liaisons: 0, dejaLa: [] as string[], introuvables: [] as string[] }
