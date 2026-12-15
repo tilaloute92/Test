@@ -91,6 +91,8 @@ export function useServerSync(): ServerSyncState {
             // sert une liste vide plutôt que de laisser `undefined` traverser l'écran.
             referents: res.referents ?? [],
             pointsReunion: res.pointsReunion ?? [],
+            groupeTeams: res.groupeTeams ?? [],
+            membresExclus: res.membresExclus ?? [],
             chargeArchive: res.chargeArchive ?? [],
           });
         }

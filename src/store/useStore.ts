@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, JournalEntry, MoisArchive, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, GroupeTeams, JournalEntry, MembreExclu, MoisArchive, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import {
   absences as seedAbsences,
   apiConnections as seedApiConnections,
@@ -33,6 +33,10 @@ import {
   syncAddPointReunion,
   syncClearReferent,
   syncRemoveAbsence,
+  syncAddMembreExclu,
+  syncRemoveMembreExclu,
+  syncSetGroupeTeams,
+  syncRemoveGroupeTeams,
   syncRemovePointReunion,
   syncRemoveCopil,
   syncRemoveJournalEntry,
@@ -75,6 +79,11 @@ export interface SharedSnapshot {
   referents: ReferentJour[];
   /** Points d'ordre du jour écrits à la main, par semaine de réunion. */
   pointsReunion: PointManuel[];
+  /** Le groupe Teams de l'équipe — au plus un enregistrement. */
+  groupeTeams: GroupeTeams[];
+  /** Les personnes du groupe que l'équipe a écartées, pour qu'une lecture du groupe ne les
+   *  repropose pas indéfiniment. */
+  membresExclus: MembreExclu[];
   /** Relevé mensuel de la charge, produit par le serveur. En lecture seule ici : aucune
    *  action du navigateur ne l'écrit, il arrive avec l'instantané. */
   chargeArchive: MoisArchive[];
@@ -87,7 +96,8 @@ export interface StoreState extends SharedSnapshot {
 
   addMember: (member: Omit<TeamMember, 'id'>) => void;
   updateMember: (id: string, patch: Partial<TeamMember>) => void;
-  removeMember: (id: string) => void;
+  /** `auteur` signe le retrait dans la liste des personnes écartées (voir MembreExclu). */
+  removeMember: (id: string, auteur?: string) => void;
 
   addTask: (task: Omit<ProjectTask, 'id' | 'createdAt'>, auteur?: string) => string;
   /** `auteur` sert à signer les entrées de journal écrites automatiquement (statut,
@@ -126,6 +136,12 @@ export interface StoreState extends SharedSnapshot {
   addPointReunion: (semaine: string, texte: string, auteur: string, reporteDe?: string) => void;
   updatePointReunion: (id: string, texte: string) => void;
   removePointReunion: (id: string) => void;
+
+  /** Rattache l'équipe à un groupe Teams, ou remplace le rattachement existant. */
+  setGroupeTeams: (groupe: Omit<GroupeTeams, 'id'>) => void;
+  detacherGroupeTeams: () => void;
+  /** Réintègre une personne écartée : elle sera de nouveau proposée à l'import. */
+  reintegrerMembre: (exclusionId: string) => void;
 
   addApiConnection: (connection: Omit<ApiConnection, 'id'>) => void;
   updateApiConnection: (id: string, patch: Partial<ApiConnection>) => void;
@@ -174,6 +190,8 @@ const emptyCollections = (): SharedSnapshot => ({
   journalEntries: [],
   referents: [],
   pointsReunion: [],
+  groupeTeams: [],
+  membresExclus: [],
   chargeArchive: [],
 });
 
@@ -191,6 +209,10 @@ const seedCollections = (): SharedSnapshot => ({
   // décidée par l'application.
   referents: [],
   pointsReunion: [],
+  // Aucun groupe Teams d'exemple : un identifiant de groupe inventé enverrait la première
+  // vérification contre un 404 que personne ne saurait interpréter.
+  groupeTeams: [],
+  membresExclus: [],
   // Le relevé mensuel n'existe qu'en mode client/serveur : c'est le serveur qui arrête
   // les mois, et lui seul tourne quand personne n'a l'application ouverte.
   chargeArchive: [],
@@ -209,6 +231,13 @@ const seedCollections = (): SharedSnapshot => ({
  * inutilisable pour découvrir l'outil.
  */
 const initialCollections = (): SharedSnapshot => (isServerMode() ? emptyCollections() : seedCollections());
+
+/**
+ * Les collections enregistrées dans le navigateur en mode autonome.
+ *
+ * `chargeArchive` est exclu : il est produit par le serveur, et n'existe pas en autonome.
+ */
+const CLES_A_ENREGISTRER = (Object.keys(emptyCollections()) as (keyof SharedSnapshot)[]).filter((cle) => cle !== 'chargeArchive');
 
 /**
  * Écriture en mode client/serveur.
@@ -288,7 +317,28 @@ export const useStore = create<StoreState>()(
         set((s) => ({ members: s.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
         syncWrite('modification membre', syncUpdateMember(id, patch));
       },
-      removeMember: (id) => {
+      removeMember: (id, auteur) => {
+        // Une personne reprise du groupe Teams est ÉCARTÉE, pas seulement supprimée : sans
+        // cette trace, la lecture suivante du groupe la reproposerait, et il faudrait la
+        // retirer à chaque fois. L'application n'écrit rien dans l'annuaire pour autant —
+        // la personne reste membre du groupe, c'est l'équipe de l'application qu'elle quitte.
+        const partant = get().members.find((m) => m.id === id);
+        const rattache = get().groupeTeams.length > 0;
+        const deja = get().membresExclus.some(
+          (e) => (partant?.entraId && e.entraId === partant.entraId) || (partant?.email && e.email === partant.email)
+        );
+        if (partant && rattache && !deja && (partant.entraId || partant.email)) {
+          const exclu: MembreExclu = {
+            id: nextId('mx'),
+            entraId: partant.entraId,
+            email: partant.email,
+            nom: partant.name,
+            retireLe: new Date().toISOString(),
+            ...(auteur ? { retirePar: auteur } : {}),
+          };
+          set((s) => ({ membresExclus: [...s.membresExclus, exclu] }));
+          syncWrite('personne écartée du groupe', syncAddMembreExclu(exclu));
+        }
         set((s) => ({
           members: s.members.filter((m) => m.id !== id),
           tasks: s.tasks.map((t) => (t.assigneeIds.includes(id) ? { ...t, assigneeIds: t.assigneeIds.filter((a) => a !== id) } : t)),
@@ -463,6 +513,24 @@ export const useStore = create<StoreState>()(
         set((s) => ({ pointsReunion: [...s.pointsReunion, item] }));
         syncWrite("point d'ordre du jour", syncAddPointReunion(item));
       },
+      setGroupeTeams: (groupe) => {
+        // Un seul rattachement par équipe : le nouveau remplace l'ancien plutôt que de
+        // s'ajouter à côté, sinon « le » groupe de l'équipe deviendrait une question.
+        const item: GroupeTeams = { ...groupe, id: 'groupe-teams' };
+        set(() => ({ groupeTeams: [item] }));
+        syncWrite('groupe Teams', syncSetGroupeTeams(item));
+      },
+      detacherGroupeTeams: () => {
+        // Les personnes écartées restent écartées : détacher le groupe ne veut pas dire
+        // qu'on souhaite revoir arriver des gens qu'on a retirés.
+        set(() => ({ groupeTeams: [] }));
+        syncWrite('groupe Teams', syncRemoveGroupeTeams());
+      },
+      reintegrerMembre: (exclusionId) => {
+        set((s) => ({ membresExclus: s.membresExclus.filter((e) => e.id !== exclusionId) }));
+        syncWrite('réintégration', syncRemoveMembreExclu(exclusionId));
+      },
+
       updatePointReunion: (id, texte) => {
         const propre = texte.trim();
         if (!propre) return;
@@ -619,22 +687,15 @@ export const useStore = create<StoreState>()(
           authSettings: state.authSettings,
         };
         if (isServerMode()) return local as unknown as StoreState;
-        return {
-          ...local,
-          members: state.members,
-          tasks: state.tasks,
-          planningSlots: state.planningSlots,
-          timeEntries: state.timeEntries,
-          absences: state.absences,
-          roadmapItems: state.roadmapItems,
-          copils: state.copils,
-          // journalEntries manquait : les sept autres collections étaient enregistrées, pas
-          // celle-ci. En mode autonome, toute note écrite dans le journal d'une tâche
-          // disparaissait donc au rechargement de la page — et c'est précisément ce qu'on
-          // écrit pour le relire plus tard. En mode client/serveur le défaut ne se voyait
-          // pas : c'est le serveur qui détient les notes.
-          journalEntries: state.journalEntries,
-        } as unknown as StoreState;
+        // Les collections à enregistrer sont DÉDUITES de la liste des collections partagées,
+        // et non recopiées ici. Recopiée, la liste a vécu sa propre vie : les notes de
+        // journal y ont manqué un temps, puis le référent du jour et les points d'ordre du
+        // jour — à chaque fois la donnée disparaissait au rechargement en mode autonome,
+        // sans que rien ne le signale, le mode client/serveur masquant le défaut puisque
+        // c'est le serveur qui détient tout. Une collection ajoutée est désormais
+        // enregistrée d'office.
+        const partage = Object.fromEntries(CLES_A_ENREGISTRER.map((cle) => [cle, state[cle]]));
+        return { ...local, ...partage } as unknown as StoreState;
       },
       // Réparation des données déjà enregistrées avec l'ancienne génération d'identifiants :
       // les doublons éventuels reçoivent un identifiant neuf au chargement, sans quoi

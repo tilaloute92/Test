@@ -28,6 +28,49 @@ export interface TeamMember {
   weeklyHours: number;
   color: string;
   initials: string;
+  /** Identifiant de la personne dans Microsoft Entra ID, quand elle a été reprise du groupe
+   *  Teams (voir src/lib/msGroupe.ts). C'est lui qui permet de reconnaître la personne dans
+   *  les assignations Planner : l'adresse ne suffit pas, elle change et peut manquer. */
+  entraId?: string;
+}
+
+/**
+ * Le groupe Teams auquel l'équipe est rattachée.
+ *
+ * Collection partagée d'AU PLUS UN enregistrement — une équipe est rattachée à un groupe ou
+ * à aucun. C'est une donnée d'équipe et non un paramètre de navigateur, contrairement au
+ * tenant et au client Entra : si chacun saisissait son groupe, la liste des plans Planner
+ * ne serait pas la même d'un poste à l'autre, ce qui est exactement le défaut qu'on corrige.
+ */
+export interface GroupeTeams {
+  id: string;
+  /** L'objectId du groupe dans Entra ID (celui qui figure dans le lien de l'équipe Teams). */
+  groupId: string;
+  /** Nom affiché du groupe, relevé à la vérification — pour que l'écran montre autre chose
+   *  qu'un identifiant illisible. Jamais réécrit tout seul : s'il a changé côté Teams, c'est
+   *  la vérification suivante qui le met à jour. */
+  nom: string;
+  verifieLe: string;
+  verifiePar?: string;
+}
+
+/**
+ * Une personne du groupe Teams que l'équipe a écartée.
+ *
+ * Sans cette liste, retirer quelqu'un de l'équipe ne servirait à rien : la lecture suivante
+ * du groupe le reproposerait, et il faudrait le retirer encore. On retient donc la décision,
+ * et elle se défait d'un bouton.
+ *
+ * L'application n'écrit JAMAIS dans l'annuaire : la personne reste dans le groupe Teams.
+ */
+export interface MembreExclu {
+  id: string;
+  /** Identifiant Entra de la personne écartée. C'est la clé : l'adresse est un repli. */
+  entraId?: string;
+  email?: string;
+  nom: string;
+  retireLe: string;
+  retirePar?: string;
 }
 
 export interface ProjectTask {

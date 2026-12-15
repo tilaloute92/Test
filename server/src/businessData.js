@@ -31,7 +31,23 @@ import { readJsonEquipe, writeJsonEquipe } from './dataStore.js';
  * ici, et les compteurs de version ci-dessous supposent explicitement un seul processus.
  */
 
-const COLLECTIONS = ['members', 'tasks', 'planningSlots', 'timeEntries', 'absences', 'roadmapItems', 'copils', 'journalEntries', 'referents', 'pointsReunion'];
+const COLLECTIONS = [
+  'members',
+  'tasks',
+  'planningSlots',
+  'timeEntries',
+  'absences',
+  'roadmapItems',
+  'copils',
+  'journalEntries',
+  'referents',
+  'pointsReunion',
+  // Au plus un enregistrement : le groupe Teams de l'équipe. Une collection plutôt qu'un
+  // champ de méta pour qu'il suive exactement le même chemin que le reste — lecture,
+  // écriture, sauvegarde, reprise — sans code particulier nulle part.
+  'groupeTeams',
+  'membresExclus',
+];
 const META_FILE = 'business-meta.json';
 /** Le relevé mensuel de la charge — voir chargeArchive.js. Ce n'est pas une collection
  *  métier : personne ne l'édite, le serveur seul l'écrit, et il survit à la purge. */
@@ -138,6 +154,8 @@ export function getSnapshot(equipe) {
     journalEntries: esp.cache.journalEntries,
     referents: esp.cache.referents,
     pointsReunion: esp.cache.pointsReunion,
+    groupeTeams: esp.cache.groupeTeams,
+    membresExclus: esp.cache.membresExclus,
     chargeArchive: esp.archive,
     ...getStatus(equipe),
   };
@@ -448,6 +466,37 @@ export function updatePointReunion(equipe, id, patch) {
   Object.assign(item, patch, { id });
   persist(esp, 'pointsReunion');
   return item;
+}
+
+// --- Groupe Teams et personnes écartées ---
+
+/** Rattache l'équipe à un groupe. Remplace le rattachement précédent : il n'y en a qu'un. */
+export function setGroupeTeams(equipe, payload) {
+  const esp = espace(equipe);
+  const item = { ...payload, id: 'groupe-teams' };
+  esp.cache.groupeTeams = [item];
+  persist(esp, 'groupeTeams');
+  return item;
+}
+
+export function removeGroupeTeams(equipe) {
+  const esp = espace(equipe);
+  esp.cache.groupeTeams = [];
+  persist(esp, 'groupeTeams');
+}
+
+export function addMembreExclu(equipe, payload) {
+  const esp = espace(equipe);
+  const item = { ...payload, id: idOrNext(payload, 'mx') };
+  esp.cache.membresExclus.push(item);
+  persist(esp, 'membresExclus');
+  return item;
+}
+
+export function removeMembreExclu(equipe, id) {
+  const esp = espace(equipe);
+  esp.cache.membresExclus = esp.cache.membresExclus.filter((e) => e.id !== id);
+  persist(esp, 'membresExclus');
 }
 
 export function removePointReunion(equipe, id) {

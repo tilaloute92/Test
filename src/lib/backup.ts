@@ -47,6 +47,8 @@ export interface BackupPayload {
    *  garde reste parfaitement restaurable. */
   referents?: StoreState['referents'];
   pointsReunion?: StoreState['pointsReunion'];
+  groupeTeams?: StoreState['groupeTeams'];
+  membresExclus?: StoreState['membresExclus'];
 }
 
 const DATA_KEYS = [
@@ -63,6 +65,8 @@ const DATA_KEYS = [
   'journalEntries',
   'referents',
   'pointsReunion',
+  'groupeTeams',
+  'membresExclus',
 ] as const;
 
 /**
@@ -256,6 +260,6 @@ export function importBackupPayload(data: BackupPayload): boolean {
   // Une sauvegarde antérieure au journal n'en contient pas : on le vide explicitement
   // plutôt que de laisser en place les entrées de l'état courant, qui se rattacheraient
   // alors à des tâches venues d'un autre instantané.
-  useStore.setState({ journalEntries: [], referents: [], pointsReunion: [], ...data });
+  useStore.setState({ journalEntries: [], referents: [], pointsReunion: [], groupeTeams: [], membresExclus: [], ...data });
   return true;
 }

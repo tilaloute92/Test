@@ -10,6 +10,8 @@ import {
   type PlannerPlan,
   type PlannerTask,
 } from '../lib/msPlanner';
+import { GROUPE_SCOPES, listerPlansDuGroupe } from '../lib/msGroupe';
+import { membresDepuisEntra } from '../lib/membres';
 import { Avatar, TaskTypeBadge } from './ui';
 import type { TaskType } from '../types';
 
@@ -21,8 +23,11 @@ import type { TaskType } from '../types';
  * les tâches récurrentes sont proposées, puisque c'est le cas d'usage visé — le filtre se retire.
  */
 export function PlannerImportModal({ onClose }: { onClose: () => void }) {
-  const { authSettings, members, tasks, addTask } = useStore();
+  const { authSettings, members, tasks, addTask, groupeTeams } = useStore();
   const configured = isAuthConfigured(authSettings);
+  /** Le groupe Teams de l'équipe, quand il est renseigné : les plans viennent alors de lui,
+   *  et ce sont les mêmes pour tout le monde (voir src/lib/msGroupe.ts). */
+  const groupe = groupeTeams[0];
 
   const [token, setToken] = useState<string | null>(null);
   const [plans, setPlans] = useState<PlannerPlan[]>([]);
@@ -50,9 +55,9 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
     setBusy('connexion');
     setError(null);
     try {
-      const accessToken = await acquireGraphToken(authSettings, PLANNER_SCOPES);
+      const accessToken = await acquireGraphToken(authSettings, groupe ? GROUPE_SCOPES : PLANNER_SCOPES);
       setToken(accessToken);
-      setPlans(await listPlans(accessToken));
+      setPlans(groupe ? await listerPlansDuGroupe(accessToken, groupe.groupId) : await listPlans(accessToken));
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -87,7 +92,19 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
     setBusy('import');
     const chosen = importable.filter((t) => selectedIds.includes(t.id));
     for (const task of chosen) {
-      addTask(toTaskDraft(task, { type, assigneeIds, project: plans.find((p) => p.id === planId)?.title, estimatedHours: 3.5 }));
+      // Les personnes assignées dans Planner l'emportent sur le choix fait ici : c'est une
+      // information portée par la tâche, là où le choix du bas de l'écran vaut pour le lot.
+      // Une personne assignée dans Planner mais absente de l'équipe est simplement ignorée
+      // (voir membresDepuisEntra) — importer une tâche ne doit pas créer des membres.
+      const dePlanner = membresDepuisEntra(task.assigneeEntraIds, members);
+      addTask(
+        toTaskDraft(task, {
+          type,
+          assigneeIds: dePlanner.length > 0 ? dePlanner : assigneeIds,
+          project: plans.find((p) => p.id === planId)?.title,
+          estimatedHours: 3.5,
+        })
+      );
     }
     setImported(chosen.length);
     setSelectedIds([]);
@@ -108,7 +125,17 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
         </div>
         <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
           Récupère les tâches d'un plan Planner (onglet Tasks de Teams) et les crée dans l'onglet Tâches. L'import est à sens unique :
-          rien n'est modifié dans Planner, et les occurrences des tâches récurrentes continuent d'être générées par Planner.
+          rien n'est modifié dans Planner, et les occurrences des tâches récurrentes continuent d'être générées par Planner.{' '}
+          {groupe ? (
+            <>
+              Les plans proposés sont ceux du groupe <strong>{groupe.nom}</strong> — les mêmes pour toute l'équipe.
+            </>
+          ) : (
+            <>
+              Les plans proposés sont ceux de votre compte. Rattachez l'équipe à un groupe Teams dans les <strong>Paramètres</strong> pour
+              que tout le monde voie les mêmes.
+            </>
+          )}
         </p>
 
         {!configured && (
@@ -156,7 +183,11 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
                 ))}
               </select>
               {busy === 'plan' && <span className="text-xs text-slate-400">Chargement des tâches…</span>}
-              {plans.length === 0 && <span className="text-xs text-slate-400">Aucun plan Planner accessible avec ce compte.</span>}
+              {plans.length === 0 && (
+                <span className="text-xs text-slate-400">
+                  {groupe ? 'Ce groupe ne contient aucun plan Planner.' : 'Aucun plan Planner accessible avec ce compte.'}
+                </span>
+              )}
             </div>
 
             {planId && !busy && (
@@ -221,6 +252,15 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
                                 🔁 {t.recurrence}
                               </span>
                             )}
+                            {membresDepuisEntra(t.assigneeEntraIds, members).length > 0 && (
+                              <span className="shrink-0 text-[10px] text-slate-400">
+                                →{' '}
+                                {membresDepuisEntra(t.assigneeEntraIds, members)
+                                  .map((id) => members.find((m) => m.id === id)?.name)
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </span>
+                            )}
                             {t.dueDate && <span className="shrink-0 text-[10px] tabular-nums text-slate-400">{t.dueDate}</span>}
                             {done && <span className="shrink-0 text-[10px] text-slate-400">déjà importée</span>}
                           </li>
@@ -245,7 +285,12 @@ export function PlannerImportModal({ onClose }: { onClose: () => void }) {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">Assigner à (optionnel)</label>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Assigner à (optionnel)
+                    <span className="ml-1 font-normal text-slate-400">
+                      — ne s'applique qu'aux tâches que Planner n'assigne à personne de reconnu dans l'équipe.
+                    </span>
+                  </label>
                   <div className="flex flex-wrap gap-1.5">
                     {members.map((m) => {
                       const on = assigneeIds.includes(m.id);

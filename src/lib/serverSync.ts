@@ -11,7 +11,7 @@
  */
 
 import { enTeteEquipe } from './equipeCourante';
-import type { Absence, Copil, JournalEntry, MoisArchive, Period, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, Copil, GroupeTeams, JournalEntry, MembreExclu, MoisArchive, Period, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import type { AgregatMeteo } from './meteoVote';
 import type { Recurrence } from './recurrences';
 import type { WeatherLevel } from './weeklyReport';
@@ -28,6 +28,10 @@ export interface SharedCollections {
   journalEntries: JournalEntry[];
   referents: ReferentJour[];
   pointsReunion: PointManuel[];
+  /** Au plus un enregistrement : le groupe Teams auquel l'équipe est rattachée. */
+  groupeTeams: GroupeTeams[];
+  /** Les personnes du groupe que l'équipe a écartées — voir types.ts. */
+  membresExclus: MembreExclu[];
   /** Produit par le serveur, jamais écrit par le navigateur — voir types.ts. */
   chargeArchive: MoisArchive[];
 }
@@ -150,6 +154,16 @@ export const syncUpdatePointReunion = (id: string, patch: Partial<PointManuel>) 
   request<PointManuel>(`/points-reunion/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
 export const syncRemovePointReunion = (id: string) =>
   request<{ ok: boolean }>(`/points-reunion/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// Groupe Teams : PUT sans identifiant, l'équipe n'en a qu'un. DELETE détache.
+export const syncSetGroupeTeams = (groupe: GroupeTeams) =>
+  request<GroupeTeams>('/groupe-teams', { method: 'PUT', body: JSON.stringify(groupe) });
+export const syncRemoveGroupeTeams = () => request<{ ok: boolean }>('/groupe-teams', { method: 'DELETE' });
+
+export const syncAddMembreExclu = (exclu: MembreExclu) =>
+  request<MembreExclu>('/membres-exclus', { method: 'POST', body: JSON.stringify(exclu) });
+export const syncRemoveMembreExclu = (id: string) =>
+  request<{ ok: boolean }>(`/membres-exclus/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const syncClearReferent = (date: string) =>
   request<{ ok: boolean }>(`/referents/${encodeURIComponent(date)}`, { method: 'DELETE' });

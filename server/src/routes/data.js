@@ -131,6 +131,19 @@ dataRouter.delete('/points-reunion/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Groupe Teams et personnes écartées ---
+// PUT sans identifiant : une équipe est rattachée à un groupe, ou à aucun.
+dataRouter.put('/groupe-teams', (req, res) => res.json(store.setGroupeTeams(req.equipe, req.body)));
+dataRouter.delete('/groupe-teams', (req, res) => {
+  store.removeGroupeTeams(req.equipe);
+  res.json({ ok: true });
+});
+dataRouter.post('/membres-exclus', (req, res) => res.json(store.addMembreExclu(req.equipe, req.body)));
+dataRouter.delete('/membres-exclus/:id', (req, res) => {
+  store.removeMembreExclu(req.equipe, req.params.id);
+  res.json({ ok: true });
+});
+
 // --- Référent du jour ---
 // La date est la clé, d'où le PUT sur la date plutôt qu'un POST qui créerait un second
 // enregistrement pour le même jour.

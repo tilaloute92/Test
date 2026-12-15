@@ -1,12 +1,17 @@
+import { GRAPH_BETA, GRAPH_V1, GraphError, describeGraphError, graphGet } from './msGraph';
 import type { Priority, ProjectTask, TaskStatus, TaskType } from '../types';
 
 /**
  * Import des tâches Microsoft Planner (l'onglet "Tasks/Planner" de Teams) via Microsoft Graph.
  *
  * L'appli est purement cliente : elle appelle Graph directement avec le jeton de l'utilisateur
- * connecté (voir acquireGraphToken dans src/auth/msalClient.ts). Elle ne voit donc que les plans
- * auxquels CET utilisateur a accès, et ne peut rien écrire dans Planner — l'import est à sens
- * unique, de Planner vers l'onglet Tâches.
+ * connecté (voir acquireGraphToken dans src/auth/msalClient.ts), et ne peut rien écrire dans
+ * Planner — l'import est à sens unique, de Planner vers l'onglet Tâches.
+ *
+ * Les plans proposés viennent du GROUPE Teams de l'équipe quand il est renseigné (voir
+ * msGroupe.ts), et à défaut des plans de la personne connectée (`/me/planner/plans`). La
+ * différence n'est pas cosmétique : la seconde liste n'est pas la même d'un poste à l'autre,
+ * et Graph y omet un plan de groupe que la personne n'a jamais ouvert dans Planner.
  *
  * Sur la récurrence : `recurrence` est une propriété de plannerTask exposée par l'endpoint /beta
  * de Graph, pas par /v1.0. On interroge donc /beta en premier et on retombe sur /v1.0 si le
@@ -17,9 +22,6 @@ import type { Priority, ProjectTask, TaskStatus, TaskType } from '../types';
 /** Scopes délégués nécessaires. Tasks.Read suffit à lire les plans et les tâches de l'utilisateur ;
  *  Group.Read.All permet en plus de nommer le groupe/équipe propriétaire du plan. */
 export const PLANNER_SCOPES = ['Tasks.Read', 'Group.Read.All'];
-
-const GRAPH_V1 = 'https://graph.microsoft.com/v1.0';
-const GRAPH_BETA = 'https://graph.microsoft.com/beta';
 
 export interface PlannerPlan {
   id: string;
@@ -35,39 +37,15 @@ export interface PlannerTask {
   dueDate?: string;
   /** Récurrence en clair, null si la tâche n'est pas récurrente. */
   recurrence: string | null;
+  /** Les personnes assignées dans Planner, par identifiant Entra. Vide si la tâche n'est
+   *  assignée à personne — ce qui est fréquent sur un plan d'équipe. */
+  assigneeEntraIds: string[];
 }
 
 export interface PlannerTasksResult {
   tasks: PlannerTask[];
   /** false quand seul /v1.0 a répondu : on ne sait alors pas dire quelles tâches sont récurrentes. */
   recurrenceAvailable: boolean;
-}
-
-class GraphError extends Error {
-  status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = 'GraphError';
-    this.status = status;
-  }
-}
-
-async function graphGet<T>(base: string, path: string, token: string): Promise<T> {
-  const response = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) {
-    // Graph renvoie { error: { code, message } } — on remonte le message tel quel, il est explicite
-    // (consentement manquant, plan introuvable, licence absente...).
-    let detail = `${response.status} ${response.statusText}`;
-    try {
-      const body = await response.json();
-      if (body?.error?.message) detail = body.error.message;
-    } catch {
-      /* réponse non-JSON : on garde le code HTTP */
-    }
-    throw new GraphError(detail, response.status);
-  }
-  return response.json() as Promise<T>;
 }
 
 /** Les plans Planner de l'utilisateur connecté. */
@@ -84,6 +62,9 @@ interface RawPlannerTask {
   priority?: number;
   dueDateTime?: string | null;
   recurrence?: { schedule?: { pattern?: { type?: string; interval?: number } } } | null;
+  /** Dictionnaire dont les CLÉS sont les identifiants Entra des personnes assignées ;
+   *  la valeur ne porte que l'ordre d'affichage, qui ne nous intéresse pas. */
+  assignments?: Record<string, unknown> | null;
 }
 
 /**
@@ -114,6 +95,7 @@ function mapRawTask(raw: RawPlannerTask, planId: string): PlannerTask {
     priority: raw.priority ?? 5,
     dueDate: raw.dueDateTime ? raw.dueDateTime.slice(0, 10) : undefined,
     recurrence: describeRecurrence(raw.recurrence),
+    assigneeEntraIds: Object.keys(raw.assignments ?? {}),
   };
 }
 
@@ -167,11 +149,5 @@ export function toTaskDraft(
 
 /** Message lisible pour l'utilisateur à partir de n'importe quelle erreur remontée ici. */
 export function describeError(error: unknown): string {
-  if (error instanceof GraphError) {
-    if (error.status === 401 || error.status === 403)
-      return `Accès refusé par Microsoft (${error.status}). L'application doit avoir le consentement pour les permissions ${PLANNER_SCOPES.join(' et ')}. ${error.message}`;
-    return error.message;
-  }
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return describeGraphError(error, PLANNER_SCOPES);
 }

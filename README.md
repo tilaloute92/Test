@@ -66,6 +66,21 @@ Trois façons de se connecter, configurables dans l'onglet **Paramètres** :
 - Dans les deux cas, un interrupteur "Exiger la connexion" rend l'authentification obligatoire pour ouvrir l'app ; la page Paramètres reste toujours accessible depuis l'écran de connexion pour éviter tout blocage en cas de mauvaise configuration.
 - **Certificat SSL/HTTPS** : se configure toujours au niveau du serveur qui héberge les fichiers (IIS, nginx, reverse proxy...), jamais dans l'application. Il n'y a donc pas de formulaire pour importer un certificat dans l'app (un tel formulaire exposerait des clés privées dans le navigateur, ce qui serait une faille de sécurité) — la page Paramètres affiche un statut HTTPS en direct et un guide de déploiement IIS pas à pas.
 
+## Groupe Teams et Microsoft Planner
+
+L'équipe peut être **rattachée au groupe Microsoft 365** qui porte son équipe Teams (onglet **Paramètres**, carte « Groupe Teams & membres »). On y colle l'identifiant du groupe — ou directement le lien donné par Teams (⋯ à côté de l'équipe → « Obtenir un lien vers l'équipe ») : l'application en extrait l'identifiant. Un bouton **Vérifier** affiche le nom du groupe et son nombre de plans, parce qu'un GUID ne se relit pas.
+
+Ce rattachement change deux choses :
+
+- **Les plans Planner proposés à l'import** sont ceux du *groupe* (`/groups/{id}/planner/plans`) et non plus ceux de la personne connectée (`/me/planner/plans`). La liste devient la même d'un poste à l'autre, et elle contient les plans que personne n'a encore ouverts — ce que la liste personnelle omet. Sans rattachement, le comportement d'avant est conservé.
+- **Les membres du groupe peuvent être repris dans l'équipe**, un par un ou d'un seul geste. Le rapprochement se fait sur l'identifiant Microsoft, puis sur l'adresse ; **jamais sur le nom**, les homonymes existant. La fonction déclarée dans Entra ID sert de rôle par défaut, et les couleurs d'avatar sont attribuées en évitant celles déjà portées.
+
+Parce que chaque membre repris garde son identifiant Microsoft, **l'import Planner reprend désormais les personnes assignées** : une tâche assignée dans Planner arrive assignée dans l'application. Une personne assignée dans Planner mais absente de l'équipe est ignorée — importer une tâche ne crée jamais de membre, ce qui fausserait la capacité de l'équipe.
+
+**Retirer quelqu'un de l'équipe n'écrit rien dans Teams** : la personne reste dans le groupe. L'application retient la décision dans une liste de personnes écartées, sinon la lecture suivante du groupe la reproposerait indéfiniment ; un bouton **Réintégrer** la défait. Le retrait sort la personne du planning, des assignations et des COPIL, mais **ses heures saisies restent comptées** : les effacer réécrirait l'historique de charge des mois passés.
+
+Permission Entra ID nécessaire : la permission **déléguée** `Group.Read.All` (groupe, plans et membres), qui demande un consentement administrateur, accordé une fois pour l'organisation. L'application ne fait que **lire** : elle n'écrit ni dans l'annuaire, ni dans Teams, ni dans Planner.
+
 ## Sauvegarde et versionnement
 
 Onglet **Paramètres**, section "Sauvegarde & historique des versions". Deux mécanismes complémentaires :

@@ -227,6 +227,45 @@ d'où la mention « reporté » à l'affichage, et le fait qu'un report répét�
 Le rapport les ajoute **à la suite** des points déduits (voir `numeroterSections` et
 `computeMeetingReport`), avec le nom de leur auteur au lieu d'une origine de calcul.
 
+## Groupe Teams et personnes écartées
+
+Deux collections d'équipe, écrites par le navigateur comme les autres.
+
+`groupeTeams` (`data/equipes/<id>/business-groupeTeams.json`) ne contient **au plus un
+enregistrement** — une équipe est rattachée à un groupe, ou à aucun :
+
+```json
+[{ "id": "groupe-teams", "groupId": "4f2c8a11-…", "nom": "Infra & Réseau",
+   "verifieLe": "2026-12-15T09:12:00Z", "verifiePar": "A. Virgo" }]
+```
+
+C'est une donnée d'**équipe** et non un réglage de navigateur, contrairement au locataire et
+à l'application Entra : si chacun saisissait son groupe, la liste des plans Planner ne serait
+pas la même d'un poste à l'autre — exactement le défaut que le rattachement corrige.
+
+`membresExclus` (`business-membresExclus.json`) retient les personnes du groupe que l'équipe
+a retirées, pour que la lecture suivante du groupe ne les repropose pas :
+
+```json
+[{ "id": "mx…", "entraId": "…", "email": "p.durand@exemple.fr", "nom": "P. Durand",
+   "retireLe": "2026-11-12T16:40:00Z", "retirePar": "A. Virgo" }]
+```
+
+Un enregistrement y est ajouté **automatiquement** quand on retire un membre qui porte un
+identifiant Entra ou une adresse, et seulement si l'équipe est rattachée à un groupe. Le
+retirer de cette liste (« Réintégrer ») suffit à reproposer la personne.
+
+| Route | Ce qu'elle fait |
+|---|---|
+| `PUT /api/data/groupe-teams` | Rattache l'équipe (remplace le rattachement existant). |
+| `DELETE /api/data/groupe-teams` | Détache l'équipe. Les exclusions subsistent. |
+| `POST /api/data/membres-exclus` | Écarte une personne. |
+| `DELETE /api/data/membres-exclus/:id` | La réintègre. |
+
+Le serveur ne parle **jamais** à Microsoft Graph : tous les appels partent du navigateur avec
+le jeton délégué de la personne connectée. Le serveur ne stocke donc ni jeton, ni secret
+d'application.
+
 ## Relevé mensuel de la charge
 
 `data/equipes/<id>/charge-archive.json`, une ligne par mois clos :

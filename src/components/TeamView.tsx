@@ -9,8 +9,7 @@ import { Avatar, Card, PrintButton, PrintHeader } from './ui';
 import { useConfirm } from './ConfirmProvider';
 import type { AbsenceType, TeamMember } from '../types';
 import { useModalDismiss } from './Modal';
-
-const COLORS = ['#7c3aed', '#0ea5e9', '#db2777', '#16a34a', '#ea580c', '#64748b', '#0891b2', '#ca8a04'];
+import { couleurLibre, initialesDe } from '../lib/membres';
 
 const absenceLabels: Record<AbsenceType, string> = {
   conge: 'Congés',
@@ -168,6 +167,7 @@ export function TeamView() {
 
       {showMemberForm && (
         <MemberForm
+          membresExistants={members}
           onCancel={() => setShowMemberForm(false)}
           onSave={(payload) => {
             addMember(payload);
@@ -179,6 +179,7 @@ export function TeamView() {
       {editingMember && (
         <MemberForm
           initial={editingMember}
+          membresExistants={members}
           onCancel={() => setEditingMember(null)}
           onSave={async (payload) => {
             if (await confirm({ title: 'Confirmer la modification', message: `Enregistrer les modifications apportées à ${editingMember.name} ?` })) {
@@ -203,15 +204,6 @@ export function TeamView() {
   );
 }
 
-function initialsFrom(name: string) {
-  return name
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
 interface MemberFormPayload {
   name: string;
   role: string;
@@ -224,10 +216,13 @@ interface MemberFormPayload {
 
 function MemberForm({
   initial,
+  membresExistants,
   onCancel,
   onSave,
 }: {
   initial?: TeamMember;
+  /** L'équipe telle qu'elle est — sert à ne pas redonner une couleur déjà portée. */
+  membresExistants: TeamMember[];
   onCancel: () => void;
   onSave: (p: MemberFormPayload) => void;
 }) {
@@ -271,8 +266,8 @@ function MemberForm({
                 email: email.trim(),
                 skills: skills.split(',').map((s) => s.trim()).filter(Boolean),
                 weeklyHours: parseFloat(weeklyHours) || 0,
-                color: initial?.color ?? COLORS[Math.floor(Math.random() * COLORS.length)],
-                initials: initialsFrom(name.trim()),
+                color: initial?.color ?? couleurLibre(membresExistants),
+                initials: initialesDe(name.trim()),
               })
             }
             className="rounded-md bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-40"

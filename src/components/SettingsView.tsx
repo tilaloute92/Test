@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { Card, PrintButton, PrintHeader } from './ui';
 import { useConfirm } from './ConfirmProvider';
+import { GroupeTeamsCard } from './GroupeTeamsCard';
 import { isAuthConfigured, signInWithIdToken, signOut, trySilentAccount } from '../auth/msalClient';
 import {
   ApiError,
@@ -317,6 +318,11 @@ export function SettingsView({ canEdit = true }: { canEdit?: boolean }) {
           <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{authError}</p>
         )}
       </Card>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 1 bis. Groupe Teams — d'où viennent les plans Planner et les membres */}
+      {/* ------------------------------------------------------------------ */}
+      <GroupeTeamsCard />
 
       {/* ------------------------------------------------------------------ */}
       {/* 2. Comptes locaux — géré par le serveur d'authentification (server/) */}
