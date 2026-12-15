@@ -154,11 +154,21 @@ entrées — exactement ce qu'on veut, contrairement à une tâche où la second
 une entrée automatique est un fait, pas un avis.
 
 Deux durées de rétention, parce que ces données n'ont pas la même utilité dans le temps :
-**400 jours** pour les tâches terminées et leurs saisies de temps (treize mois — la fenêtre
-de 12 mois de l'historique de charge plus une marge ; une durée unique de dix jours vidait
-ce graphique à mesure, 440 h saisies tombant à 40 h sur six mois), **10 jours** pour les
+**90 jours** pour les tâches terminées et leurs saisies de temps, **10 jours** pour les
 absences, qui sont des données personnelles sans usage une fois la date passée. Voir
 `src/retention.js`.
+
+C'était 400 jours — treize mois — tant que l'historique de charge se lisait directement dans
+les saisies : les purger vidait le graphique à mesure, 440 h saisies tombant à 40 h sur six
+mois. Le **relevé mensuel** (`src/chargeArchive.js`) a cassé ce lien, et la durée est
+redescendue à 90 jours. Ce qu'elle coûte toujours : le détail. Passé ce délai, on ne rouvre
+plus une tâche close et les heures d'un mois ancien ne se relisent plus tâche par tâche.
+
+Une exception de plus depuis cette bascule : **une tâche close dont le projet a encore au
+moins une tâche ouverte n'est pas purgée**. Les heures consommées d'un projet se recomptent
+depuis ses tâches ; les purger ferait baisser le total et éteindrait l'alerte de budget
+dépassé. À 400 jours le cas était marginal, à 90 jours il concernerait presque tous les
+projets.
 
 Le fil part avec sa tâche, à la suppression comme à la purge. En revanche, **une tâche
 terminée qui porte au moins une note n'est jamais purgée** : quelqu'un a

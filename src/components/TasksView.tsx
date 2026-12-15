@@ -115,8 +115,8 @@ export function TasksView() {
   /**
    * La liste s'ouvre sur les tâches OUVERTES, pas sur tout.
    *
-   * Les tâches terminées restent treize mois en base (voir src/lib/retention.ts), ce qui
-   * est voulu — c'est la mémoire de l'équipe. Mais les afficher d'office allongeait la
+   * Les tâches terminées restent quatre-vingt-dix jours en base (voir src/lib/retention.ts),
+   * plus longtemps si leur projet n'est pas fini. Mais les afficher d'office allongeait la
    * liste de tout ce qui est fini, et donnait à penser que rien n'est jamais nettoyé. On
    * les montre quand on les demande : « Tous » ou « Terminé » sont à un clic.
    */

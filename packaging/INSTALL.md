@@ -39,12 +39,23 @@ installation complète.
 > | **Bilan trimestre / semestre / année, perspectives et plan annuel** (vision, objectifs, indicateurs) | Pilotage → *Bilan & plan* | aucune |
 > | **Le rapport du vendredi porte l'année et les bilans de période** | Rapport de réunion | aucune |
 > | **Une tâche qui a consommé sa charge estimée sort des listes d'affectation** | Planning, Ma journée | aucune |
+> | **Conservation des tâches terminées ramenée de 400 à 90 jours** — le relevé mensuel ayant pris le relais de l'historique de charge | tout le serveur | **à lire avant la mise à jour**, ci-dessous |
 >
 > **Mise à jour depuis une 2.2.x** : relancez le paquet avec les mêmes paramètres (voir
 > *Mettre à jour vers une version ultérieure*, plus bas). Les données, le `.env` et un
 > `web.config` personnalisé sont préservés. Aucune migration de données n'est nécessaire :
 > les nouvelles collections (`groupeTeams`, `membresExclus`, `perspectives`, `plansAnnuels`)
 > sont créées vides à la première écriture.
+>
+> **La conservation passe de 400 à 90 jours.** Au premier démarrage après la mise à jour, le
+> service relève les mois clos qui ne l'étaient pas encore, **puis** supprime les tâches
+> terminées depuis plus de 90 jours et leurs saisies de temps. Les heures restent visibles
+> dans le graphique 3/6/12 mois et dans les bilans, par le relevé mensuel ; c'est le *détail*
+> qui part — qui a fait quoi sur une tâche close, et les heures d'un mois ancien tâche par
+> tâche. Sont épargnées les tâches commentées, celles sans date d'achèvement, et celles dont
+> le projet n'est pas terminé. **Faites une sauvegarde avant la mise à jour**
+> (`Backup-SuiviInfra.ps1`) : il n'y a pas de corbeille. Pour conserver davantage, changez
+> `RETENTION_ACTIVITE_JOURS` dans `service\src\retention.js` avant de démarrer le service.
 >
 > **Les comptages du bilan ne sont pas rétroactifs.** Les mois déjà archivés avant cette
 > version ne portent que leurs heures ; un bilan qui les recouvre écrit « non relevé » pour
@@ -372,7 +383,7 @@ Le serveur supprime seul, au démarrage puis toutes les heures :
 
 | Élément | Condition |
 | --- | --- |
-| Tâches terminées | Achevées depuis plus de **10 jours** |
+| Tâches terminées | Achevées depuis plus de **90 jours** |
 | Absences | Date passée de plus de **10 jours** |
 | Saisies de temps | Rattachées à une tâche purgée |
 
@@ -381,15 +392,27 @@ Le serveur supprime seul, au démarrage puis toutes les heures :
 > emportées sont des heures de travail réelles : c'est la conséquence la plus lourde de
 > cette purge, et c'est la raison d'être de la sauvegarde quotidienne.
 
-Deux garde-fous : une tâche terminée **sans date d'achèvement** n'est jamais purgée (aucune
-date fiable, aucun risque pris), et les créneaux de planning qui visaient une tâche purgée
-sont **vidés, pas supprimés**.
+Quatre garde-fous. Une tâche terminée **sans date d'achèvement** n'est jamais purgée (aucune
+date fiable, aucun risque pris). Une tâche dont le **journal porte au moins une note** non
+plus : quelqu'un a pris la peine de l'expliquer. Une tâche close dont **le projet a encore
+une tâche ouverte** reste tant que le projet dure, sinon les heures consommées du projet
+baisseraient à mesure et l'alerte de budget dépassé s'éteindrait. Enfin, les créneaux de
+planning qui visaient une tâche purgée sont **vidés, pas supprimés**.
+
+**L'historique de charge ne dépend pas de cette durée.** Avant chaque purge, et dans le même
+passage, le service relève le mois clos — heures par nature, total, capacité, tâches
+terminées, échéances tenues — dans `data/equipes/<id>/business-chargeArchive.json`, qui ne
+se purge pas. Le graphique 3/6/12 mois et les bilans par trimestre, semestre et année lisent
+les saisies pour les mois récents et ce relevé pour les plus anciens, et ils écrivent
+lesquels. Ce qui disparaît avec les tâches est le **détail** : qui a fait quoi sur une tâche
+close, et les heures d'un mois ancien tâche par tâche.
 
 La page Paramètres annonce en direct ce qui sera concerné au prochain passage. Le journal du
 service trace chaque purge :
 
 ```
-[purge] 1 tâche(s) terminée(s), 3 absence(s) et 1 saisie(s) de temps supprimées (antérieures au 2026-09-18).
+[charge] Équipe Infra : 2026-09 arrêté à 318 h sur 486 h de capacité.
+[purge] Équipe Infra : 1 tâche(s) terminée(s) et 1 saisie(s) de temps antérieures au 2026-09-16, 3 absence(s) antérieure(s) au 2026-12-05.
 ```
 
 ### Restaurer une sauvegarde

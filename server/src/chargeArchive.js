@@ -4,7 +4,8 @@
  * POURQUOI. L'historique de charge sur 3, 6 et 12 mois se calcule à partir des saisies de
  * temps. Or une saisie part avec sa tâche à la purge : plus la rétention est courte, plus
  * le graphique se vide par la gauche, et il affiche alors un effondrement de la charge qui
- * n'a jamais eu lieu. C'est ce qui obligeait à garder treize mois de tâches terminées.
+ * n'a jamais eu lieu. C'est ce qui obligeait à garder treize mois de tâches terminées — la
+ * conservation est descendue à quatre-vingt-dix jours le jour où ce module a existé.
  *
  * Ce module casse le lien : avant chaque purge, le mois écoulé est réduit à une ligne —
  * des heures par nature, un total, une capacité — et cette ligne-là ne se purge pas. Le

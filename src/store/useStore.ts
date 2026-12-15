@@ -17,7 +17,8 @@ import { makeId } from '../lib/ids';
 import { archiveLocalCollections, archivePersistedCollections } from '../lib/localArchive';
 import { repairDuplicateIds } from '../lib/repairIds';
 import { entreeCreation, entreeNote, entreesDeChangement, LONGUEUR_NOTE_MAX } from '../lib/journal';
-import { findExpired } from '../lib/retention';
+import { fusionner, relevesAAjouter } from '../lib/chargeArchive';
+import { cutoffDate, findExpired } from '../lib/retention';
 import { isServerMode, onModeChange } from '../lib/serverMode';
 import { isSyncActive, reportSyncError, requestResync } from '../lib/syncState';
 import {
@@ -262,9 +263,12 @@ const initialCollections = (): SharedSnapshot => (isServerMode() ? emptyCollecti
 /**
  * Les collections enregistrées dans le navigateur en mode autonome.
  *
- * `chargeArchive` est exclu : il est produit par le serveur, et n'existe pas en autonome.
+ * `chargeArchive` en fait partie depuis que le mode autonome arrête lui aussi ses mois
+ * (voir purgeExpiredRecords) : ne pas l'enregistrer reviendrait à refabriquer le relevé à
+ * chaque ouverture, donc à le refabriquer APRÈS la purge — c'est-à-dire à archiver ce
+ * qu'il reste au lieu de ce qu'il y avait.
  */
-const CLES_A_ENREGISTRER = (Object.keys(emptyCollections()) as (keyof SharedSnapshot)[]).filter((cle) => cle !== 'chargeArchive');
+const CLES_A_ENREGISTRER = Object.keys(emptyCollections()) as (keyof SharedSnapshot)[];
 
 /**
  * Écriture en mode client/serveur.
@@ -771,6 +775,20 @@ export const useStore = create<StoreState>()(
         const vide = { tasks: 0, absences: 0, timeEntries: 0 };
         if (isServerMode()) return vide;
         const s = get();
+
+        /**
+         * D'ABORD LE RELEVÉ DES MOIS CLOS, ENSUITE LA PURGE. L'ordre n'est pas indifférent :
+         * archiver après avoir supprimé reviendrait à archiver ce qui reste. C'est ce relevé
+         * qui permet au graphique 3/6/12 mois et aux bilans de survivre à une conservation
+         * courte — sans lui, descendre la rétention viderait l'historique par la gauche.
+         */
+        const releves = relevesAAjouter(
+          { tasks: s.tasks, timeEntries: s.timeEntries, members: s.members, absences: s.absences },
+          s.chargeArchive,
+          { maintenant: now, cutoff: cutoffDate(now) }
+        );
+        if (releves.length > 0) set({ chargeArchive: fusionner(s.chargeArchive, releves) });
+
         const expired = findExpired(
           { tasks: s.tasks, absences: s.absences, timeEntries: s.timeEntries, journalEntries: s.journalEntries },
           now

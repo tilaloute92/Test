@@ -1891,7 +1891,8 @@ function RetentionCard({ confirm }: { confirm: ConfirmFn }) {
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Deux durées, parce que ces données n'ont pas la même utilité dans le temps. Les{' '}
           <strong>tâches terminées</strong> et leurs saisies de temps sont gardées{' '}
-          <strong>{RETENTION_ACTIVITE_JOURS} jours</strong> — treize mois : c'est la mémoire de l'équipe. Les{' '}
+          <strong>{RETENTION_ACTIVITE_JOURS} jours</strong> — trois mois : au-delà, c'est le relevé mensuel qui prend le
+          relais (voir plus bas). Les{' '}
           <strong>absences</strong> sont supprimées <strong>{RETENTION_ABSENCES_JOURS} jours</strong> après leur date : ce
           sont des données personnelles, sans usage une fois la date passée. Une tâche dont le{' '}
           <strong>journal contient au moins une note</strong> n'est jamais purgée : quelqu'un a pris la peine de
@@ -1906,16 +1907,23 @@ function RetentionCard({ confirm }: { confirm: ConfirmFn }) {
         </li>
         <li>• Une tâche terminée <strong>sans date d'achèvement</strong> n'est jamais purgée : aucune date fiable, donc aucun risque pris.</li>
         <li>
+          • Une tâche close dont <strong>le projet a encore une tâche ouverte</strong> reste tant que le projet dure. Les
+          heures consommées d'un projet se recomptent depuis ses tâches : les purger ferait baisser son total et éteindrait
+          l'alerte de budget dépassé.
+        </li>
+        <li>
           • <strong>L'historique de charge ne dépend plus de cette durée.</strong> Chaque mois clos est relevé —
           heures par nature, total, capacité — <em>avant</em> la purge, et ce relevé-là ne se purge pas. Le graphique
-          3/6/12 mois lit les saisies pour les mois récents et le relevé pour les plus anciens ; il dit lesquels.
-          Raccourcir la conservation ne vide donc plus le graphique, seul le détail par tâche disparaît.
+          3/6/12 mois et les bilans par trimestre, semestre et année lisent les saisies pour les mois récents et le relevé
+          pour les plus anciens ; ils disent lesquels. C'est ce relevé qui a permis de descendre la conservation de 400 à
+          {' '}{RETENTION_ACTIVITE_JOURS} jours : ce qui disparaît avec les tâches est le détail — par tâche, par personne,
+          par jour.
         </li>
         <li>• Les créneaux de planning qui visaient une tâche purgée sont vidés, pas supprimés.</li>
         <li>
           • {mode === 'serveur'
-            ? 'Le serveur purge au démarrage puis toutes les heures ; ce navigateur en voit le résultat à la synchronisation suivante.'
-            : 'La purge a lieu à l\'ouverture de l\'application puis toutes les heures.'}
+            ? 'Le serveur relève le mois clos puis purge, au démarrage puis toutes les heures ; ce navigateur en voit le résultat à la synchronisation suivante.'
+            : 'Le relevé du mois clos puis la purge ont lieu à l\'ouverture de l\'application, puis toutes les heures.'}
         </li>
         <li>
           • <strong>Il n'y a pas de corbeille.</strong> Le seul retour en arrière est une sauvegarde
