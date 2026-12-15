@@ -76,6 +76,12 @@ npm start                                           # http://localhost:8080
 
 - **Corps malformé** : un JSON illisible ou trop gros reçoit un 400 ou un 413, jamais une pile
   d'exception.
+- **Modules** : avant de charger quoi que ce soit, le service borne la recherche des modules à
+  son propre dossier (`src/gardeModules.ts`). Node.js, lui, remonte de dossier en dossier
+  jusqu'à la racine du disque quand un module manque — et une bibliothèque en demande un
+  facultatif, absent en temps normal : un fichier posé dans `C:\node_modules` par n'importe
+  quel compte était exécuté par le service. À partir de Node.js 22.15, tout fichier trouvé
+  hors du dossier est refusé, `import` compris.
 
 Ce qui **n'est pas** couvert et relève de l'installation : chiffrement du disque, sauvegarde du
 dossier de données, annuaire d'entreprise (les comptes sont locaux), et le certificat TLS.
@@ -159,6 +165,10 @@ prototype, en-têtes de sécurité et politique de permissions, corps JSON inval
 compte en lecture seule et refus de toute écriture de sa part, fermeture immédiate des sessions
 à la désactivation d'un compte ou au changement de son mot de passe, et impossibilité pour un
 administrateur de se retirer ses propres droits.
+
+Neuf autres reproduisent le piège des modules : une copie du serveur est installée deux
+dossiers sous un `node_modules` piégé, et l'on vérifie que le piège est chargé sans le
+garde-fou — le témoin — et ne l'est plus avec, par `require` comme par `import`.
 
 ## Déploiement Windows
 
