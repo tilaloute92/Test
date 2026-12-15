@@ -11,7 +11,7 @@
  */
 
 import { enTeteEquipe } from './equipeCourante';
-import type { Absence, Copil, GroupeTeams, JournalEntry, MembreExclu, MoisArchive, Period, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, Copil, GroupeTeams, JournalEntry, MembreExclu, MoisArchive, Period, PerspectivePeriode, PlanAnnuel, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import type { AgregatMeteo } from './meteoVote';
 import type { Recurrence } from './recurrences';
 import type { WeatherLevel } from './weeklyReport';
@@ -32,6 +32,10 @@ export interface SharedCollections {
   groupeTeams: GroupeTeams[];
   /** Les personnes du groupe que l'équipe a écartées — voir types.ts. */
   membresExclus: MembreExclu[];
+  /** Perspectives écrites à la clôture de chaque période. */
+  perspectives: PerspectivePeriode[];
+  /** Plan de développement, un par année. */
+  plansAnnuels: PlanAnnuel[];
   /** Produit par le serveur, jamais écrit par le navigateur — voir types.ts. */
   chargeArchive: MoisArchive[];
 }
@@ -164,6 +168,19 @@ export const syncAddMembreExclu = (exclu: MembreExclu) =>
   request<MembreExclu>('/membres-exclus', { method: 'POST', body: JSON.stringify(exclu) });
 export const syncRemoveMembreExclu = (id: string) =>
   request<{ ok: boolean }>(`/membres-exclus/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// Perspectives et plan annuel : la PÉRIODE et l'ANNÉE sont les clés, d'où le PUT sur elles
+// plutôt qu'un POST qui créerait un second enregistrement pour le même trimestre.
+export const syncSetPerspective = (perspective: PerspectivePeriode) =>
+  request<PerspectivePeriode>(`/perspectives/${encodeURIComponent(perspective.periodeId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(perspective),
+  });
+export const syncRemovePerspective = (periodeId: string) =>
+  request<{ ok: boolean }>(`/perspectives/${encodeURIComponent(periodeId)}`, { method: 'DELETE' });
+
+export const syncSetPlanAnnuel = (plan: PlanAnnuel) =>
+  request<PlanAnnuel>(`/plans-annuels/${plan.annee}`, { method: 'PUT', body: JSON.stringify(plan) });
 
 export const syncClearReferent = (date: string) =>
   request<{ ok: boolean }>(`/referents/${encodeURIComponent(date)}`, { method: 'DELETE' });

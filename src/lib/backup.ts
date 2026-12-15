@@ -49,6 +49,8 @@ export interface BackupPayload {
   pointsReunion?: StoreState['pointsReunion'];
   groupeTeams?: StoreState['groupeTeams'];
   membresExclus?: StoreState['membresExclus'];
+  perspectives?: StoreState['perspectives'];
+  plansAnnuels?: StoreState['plansAnnuels'];
 }
 
 const DATA_KEYS = [
@@ -67,6 +69,8 @@ const DATA_KEYS = [
   'pointsReunion',
   'groupeTeams',
   'membresExclus',
+  'perspectives',
+  'plansAnnuels',
 ] as const;
 
 /**
@@ -260,6 +264,6 @@ export function importBackupPayload(data: BackupPayload): boolean {
   // Une sauvegarde antérieure au journal n'en contient pas : on le vide explicitement
   // plutôt que de laisser en place les entrées de l'état courant, qui se rattacheraient
   // alors à des tâches venues d'un autre instantané.
-  useStore.setState({ journalEntries: [], referents: [], pointsReunion: [], groupeTeams: [], membresExclus: [], ...data });
+  useStore.setState({ journalEntries: [], referents: [], pointsReunion: [], groupeTeams: [], membresExclus: [], perspectives: [], plansAnnuels: [], ...data });
   return true;
 }

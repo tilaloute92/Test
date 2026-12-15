@@ -222,6 +222,22 @@ export interface PointManuel {
  * les données vivantes décrivent les mois récents, ce relevé les mois sortis de la
  * fenêtre. On ne garde que ce que le graphique montre — pas le détail par tâche.
  */
+/**
+ * Ce qu'un mois clos a produit, au-delà des heures.
+ *
+ * Ajoutés après coup au relevé mensuel : les mois archivés avant leur existence n'en portent
+ * pas, et le bilan écrit alors « non relevé » — jamais zéro.
+ */
+export interface CompteursMois {
+  /** Tâches terminées dans le mois, par nature. */
+  terminees: Record<TaskType, number>;
+  /** Parmi les tâches terminées QUI PORTAIENT une échéance, celles tenues. */
+  echeancesTenues: number;
+  echeancesAvecDate: number;
+  /** Incidents critiques ouverts dans le mois. */
+  incidentsCritiques: number;
+}
+
 export interface MoisArchive {
   /** « AAAA-MM ». */
   mois: string;
@@ -229,9 +245,92 @@ export interface MoisArchive {
   heuresSansTache: number;
   total: number;
   capacite: number;
+  compteurs?: CompteursMois;
   /** Des saisies avaient déjà été purgées au moment du relevé : chiffre plancher. */
   partiel?: boolean;
   arreteLe?: string;
+}
+
+/**
+ * Ce que l'équipe écrit autour d'un bilan de période.
+ *
+ * UN enregistrement par période (le trimestre, le semestre ou l'année qui se clôt), repéré
+ * par son identifiant — « 2026-T4 ». Le bilan chiffré, lui, n'est jamais stocké : il se
+ * recalcule (voir src/lib/bilan.ts). Figer les chiffres à côté du texte reviendrait à
+ * garder deux vérités dont l'une vieillit mal.
+ *
+ * `perspectives` décrit la période SUIVANTE : c'est ce qu'on annonce en clôturant. La
+ * période d'après, le même texte est réaffiché en regard de ce qui s'est réellement passé —
+ * sans quoi l'exercice recommencerait de zéro à chaque fois.
+ */
+export interface PerspectivePeriode {
+  id: string;
+  /** « 2026-T4 », « 2026-S2 », « 2026 » — voir src/lib/periodes.ts. */
+  periodeId: string;
+  perspectives: string;
+  /** Lecture du bilan chiffré, facultative : les chiffres ne disent pas pourquoi. */
+  commentaire?: string;
+  /** Un brouillon n'est PAS repris dans le rapport du vendredi : une réunion ne doit pas
+   *  tomber sur une phrase à moitié écrite. */
+  etat: 'brouillon' | 'arrete';
+  auteur?: string;
+  modifieLe: string;
+  arreteLe?: string;
+}
+
+export type EtatObjectif = 'a_lancer' | 'en_cours' | 'atteint' | 'abandonne';
+
+export interface ObjectifAnnuel {
+  id: string;
+  libelle: string;
+  /** Identifiant de période (« 2027-T3 ») : l'échéance d'un objectif annuel se dit en
+   *  trimestres, pas en jours. Vide = pas d'échéance affichée. */
+  echeance?: string;
+  porteurIds: string[];
+  etat: EtatObjectif;
+  note?: string;
+}
+
+/** Les indicateurs que l'application sait mesurer seule — voir src/lib/indicateurs.ts. */
+export type CleIndicateur =
+  | 'part_projet'
+  | 'part_mco'
+  | 'echeances_tenues'
+  | 'incidents_critiques'
+  | 'taux_occupation'
+  | 'taches_terminees';
+
+export interface Indicateur {
+  id: string;
+  libelle: string;
+  /** « calcule » : l'application le mesure et il se met à jour tout seul. « saisi » : une
+   *  valeur tapée à la main, avec la date de la saisie — sans elle, un chiffre de l'an
+   *  dernier ressemblerait à une mesure du jour. */
+  source: 'calcule' | 'saisi';
+  cle?: CleIndicateur;
+  /** La cible est un plancher (« au moins ») ou un plafond (« au plus »). */
+  sens: 'min' | 'max';
+  cible: number;
+  unite?: string;
+  valeur?: number;
+  saisiLe?: string;
+  saisiPar?: string;
+}
+
+/**
+ * Le plan de développement annuel : où l'on va, ce qu'on s'engage à faire, à quoi on le voit.
+ *
+ * Un enregistrement par année. Entièrement modifiable à tout moment — c'est un document de
+ * travail, pas un contrat déposé.
+ */
+export interface PlanAnnuel {
+  id: string;
+  annee: number;
+  vision: string;
+  objectifs: ObjectifAnnuel[];
+  indicateurs: Indicateur[];
+  modifieLe: string;
+  modifiePar?: string;
 }
 
 export type ApiAuthType = 'none' | 'bearer' | 'apiKey' | 'basic';

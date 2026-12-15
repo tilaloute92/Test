@@ -81,6 +81,23 @@ Parce que chaque membre repris garde son identifiant Microsoft, **l'import Plann
 
 Permission Entra ID nécessaire : la permission **déléguée** `Group.Read.All` (groupe, plans et membres), qui demande un consentement administrateur, accordé une fois pour l'organisation. L'application ne fait que **lire** : elle n'écrit ni dans l'annuaire, ni dans Teams, ni dans Planner.
 
+## Bilan, perspectives et plan annuel
+
+Onglet **Pilotage → Bilan & plan**. Trois choses y vivent côte à côte, et la séparation entre elles est la règle de l'écran : **à gauche ce que disent les données**, calculé et non modifiable ; **à droite ce que l'équipe en dit**, écrit à la main. Laisser corriger les chiffres à côté du texte ferait un bilan qu'on peut réécrire, donc un bilan qui ne vaut pas d'être lu.
+
+**Le bilan d'activité** se lit par **trimestre, semestre ou année** — périodes civiles. L'écran s'ouvre sur la période *précédente*, celle qui est terminée : ouvrir sur la période en cours montrerait un bilan incomplet comme s'il était fini, et une période non close est d'ailleurs signalée comme un point d'étape. On y trouve les heures par nature, la part de la capacité, les tâches terminées, les échéances tenues, les projets les plus servis, et l'écart avec la période précédente.
+
+Les heures viennent du **relevé mensuel** (voir plus bas) pour les mois dont les saisies ont été purgées : un bilan annuel reste donc juste même avec une conservation courte. Les **compteurs** — tâches terminées, échéances, incidents critiques — ont été ajoutés au relevé *après coup* : un mois archivé avant eux n'en porte pas, et le bilan écrit alors **« non relevé »**, jamais zéro. Un mois sans mesure et un mois sans travail ne sont pas la même chose, et les confondre ferait croire à un trimestre vide. Même règle pour le classement des projets, que le relevé ne conserve pas : il est signalé comme partiel dès qu'un mois de la période a été purgé.
+
+**Les perspectives** sont un texte libre, un par période, qui décrit la période *suivante* : c'est ce qu'on annonce en clôturant. La période d'après, ce même texte est réaffiché en regard de ce qui s'est réellement passé — sans quoi l'exercice recommencerait de zéro à chaque fois. Un état **brouillon / arrêté** décide de leur reprise dans le rapport du vendredi : tant que c'est un brouillon, la réunion ne risque pas de tomber sur une phrase à moitié écrite.
+
+**Le plan de développement annuel** a trois étages : la **vision stratégique** en quelques lignes, les **objectifs annuels** (libellé, échéance en trimestres, porteur, état), et les **indicateurs**. Ces derniers sont de deux espèces :
+
+- **calculés** — choisis dans un catalogue que l'application sait mesurer seule sur l'année (part des heures de projet, part de MCO, échéances tenues, incidents critiques ouverts, taux d'occupation, tâches terminées). Ils se mettent à jour à chaque saisie de temps, sans que personne y touche ;
+- **saisis** — n'importe quel autre chiffre, tapé à la main, avec **la date de sa saisie affichée** à côté : sans elle, un chiffre de l'an dernier ressemblerait à une mesure du jour. Un indicateur jamais renseigné affiche « non renseigné ».
+
+Une cible est un plancher (« au moins 60 % ») ou un plafond (« au plus 2 ») ; atteinte exactement, elle est atteinte. L'écart s'affiche en clair — « 9 points sous la cible », « 2 au-dessus de la cible ». Tout est modifiable à tout moment : c'est un document de travail, pas un contrat déposé. L'édition est réservée aux comptes qui peuvent configurer la plateforme ; la lecture est ouverte à toute l'équipe.
+
 ## Sauvegarde et versionnement
 
 Onglet **Paramètres**, section "Sauvegarde & historique des versions". Deux mécanismes complémentaires :

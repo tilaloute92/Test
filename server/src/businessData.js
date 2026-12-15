@@ -47,6 +47,11 @@ const COLLECTIONS = [
   // écriture, sauvegarde, reprise — sans code particulier nulle part.
   'groupeTeams',
   'membresExclus',
+  // Un enregistrement par période close (« 2026-T4 ») et par année : les perspectives
+  // écrites à la main, et le plan de développement. Les chiffres du bilan, eux, ne sont
+  // jamais stockés — ils se recalculent (voir src/lib/bilan.ts côté navigateur).
+  'perspectives',
+  'plansAnnuels',
 ];
 const META_FILE = 'business-meta.json';
 /** Le relevé mensuel de la charge — voir chargeArchive.js. Ce n'est pas une collection
@@ -156,6 +161,8 @@ export function getSnapshot(equipe) {
     pointsReunion: esp.cache.pointsReunion,
     groupeTeams: esp.cache.groupeTeams,
     membresExclus: esp.cache.membresExclus,
+    perspectives: esp.cache.perspectives,
+    plansAnnuels: esp.cache.plansAnnuels,
     chargeArchive: esp.archive,
     ...getStatus(equipe),
   };
@@ -497,6 +504,38 @@ export function removeMembreExclu(equipe, id) {
   const esp = espace(equipe);
   esp.cache.membresExclus = esp.cache.membresExclus.filter((e) => e.id !== id);
   persist(esp, 'membresExclus');
+}
+
+// --- Perspectives et plan annuel ---
+
+/** La période est la clé : un trimestre n'a qu'un texte de perspectives. */
+export function setPerspective(equipe, periodeId, payload) {
+  const esp = espace(equipe);
+  const item = { ...payload, id: payload?.id || `pp-${periodeId}`, periodeId };
+  const i = esp.cache.perspectives.findIndex((p) => p.periodeId === periodeId);
+  if (i >= 0) esp.cache.perspectives[i] = item;
+  else esp.cache.perspectives.push(item);
+  persist(esp, 'perspectives');
+  return item;
+}
+
+export function removePerspective(equipe, periodeId) {
+  const esp = espace(equipe);
+  esp.cache.perspectives = esp.cache.perspectives.filter((p) => p.periodeId !== periodeId);
+  persist(esp, 'perspectives');
+}
+
+/** L'année est la clé. Le navigateur envoie le plan ENTIER : objectifs et indicateurs sont
+ *  peu nombreux et toujours modifiés depuis le même écran, une route par sous-objet ne
+ *  ferait qu'ouvrir la porte aux écritures partielles incohérentes. */
+export function setPlanAnnuel(equipe, annee, payload) {
+  const esp = espace(equipe);
+  const item = { ...payload, id: payload?.id || `plan-${annee}`, annee: Number(annee) };
+  const i = esp.cache.plansAnnuels.findIndex((p) => Number(p.annee) === Number(annee));
+  if (i >= 0) esp.cache.plansAnnuels[i] = item;
+  else esp.cache.plansAnnuels.push(item);
+  persist(esp, 'plansAnnuels');
+  return item;
 }
 
 export function removePointReunion(equipe, id) {

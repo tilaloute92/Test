@@ -9,6 +9,7 @@ import { ApiConsoleView } from './components/ApiConsoleView';
 import { SettingsView } from './components/SettingsView';
 import { WeeklyReportView } from './components/WeeklyReportView';
 import { RoadmapView } from './components/RoadmapView';
+import { BilanView } from './components/BilanView';
 import { CopilView } from './components/CopilView';
 import { MyDayView } from './components/MyDayView';
 import { CompactNav, DesktopNav, MobileTabBar } from './components/AppNav';
@@ -39,6 +40,7 @@ export type Tab =
   | 'api'
   | 'report'
   | 'roadmap'
+  | 'bilan'
   | 'copils'
   | 'settings';
 
@@ -407,7 +409,7 @@ function FirstRunScreen({ onInitialized, nomEquipe }: { onInitialized: () => voi
         // Une archive faite avant l'arrivée du journal ou des référents n'en contient
         // pas : on complète plutôt que de refuser la reprise, qui ferait perdre tout le
         // reste.
-        kind === 'reprise' && archive ? { journalEntries: [], referents: [], pointsReunion: [], groupeTeams: [], membresExclus: [], chargeArchive: [], ...archive.data } : undefined
+        kind === 'reprise' && archive ? { journalEntries: [], referents: [], pointsReunion: [], groupeTeams: [], membresExclus: [], perspectives: [], plansAnnuels: [], chargeArchive: [], ...archive.data } : undefined
       );
       onInitialized();
     } catch (err) {
@@ -739,6 +741,7 @@ function App() {
         {tab === 'api' && <ApiConsoleView />}
         {tab === 'report' && <WeeklyReportView />}
         {tab === 'roadmap' && <RoadmapView />}
+        {tab === 'bilan' && <BilanView canEdit={authGate.isAdmin} />}
         {tab === 'copils' && <CopilView />}
         {tab === 'settings' && <SettingsView canEdit={authGate.isAdmin} />}
       </main>

@@ -51,6 +51,13 @@ export const NAV_GROUPS: NavGroup[] = [
     entries: [
       { id: 'report', label: 'Rapport de réunion', short: 'Rapport', icon: '▤', description: 'Réunion d’équipe : météo, incidents, projets, deux semaines à venir' },
       { id: 'roadmap', label: 'Feuille de route', short: 'FDR', icon: '◈', description: 'Initiatives par trimestre' },
+      {
+        id: 'bilan',
+        label: 'Bilan & plan',
+        short: 'Bilan',
+        icon: '◱',
+        description: 'Bilan par trimestre, semestre et année, perspectives, plan de développement annuel',
+      },
       { id: 'copils', label: 'COPIL', short: 'COPIL', icon: '◎', description: 'Séances, ordres du jour, actions' },
     ],
   },

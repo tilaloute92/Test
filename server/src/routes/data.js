@@ -144,6 +144,19 @@ dataRouter.delete('/membres-exclus/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Perspectives et plan annuel ---
+// La période et l'année sont les clés : un trimestre n'a qu'un texte, une année qu'un plan.
+dataRouter.put('/perspectives/:periodeId', (req, res) => res.json(store.setPerspective(req.equipe, req.params.periodeId, req.body)));
+dataRouter.delete('/perspectives/:periodeId', (req, res) => {
+  store.removePerspective(req.equipe, req.params.periodeId);
+  res.json({ ok: true });
+});
+dataRouter.put('/plans-annuels/:annee', (req, res) => {
+  const annee = Number(req.params.annee);
+  if (!Number.isInteger(annee) || annee < 2000 || annee > 2200) return res.status(400).json({ error: 'Année invalide.' });
+  res.json(store.setPlanAnnuel(req.equipe, annee, req.body));
+});
+
 // --- Référent du jour ---
 // La date est la clé, d'où le PUT sur la date plutôt qu'un POST qui créerait un second
 // enregistrement pour le même jour.

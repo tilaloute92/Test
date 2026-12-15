@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, GroupeTeams, JournalEntry, MembreExclu, MoisArchive, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
+import type { Absence, ApiConnection, ApiRequestLog, AuthSettings, Copil, GroupeTeams, Indicateur, JournalEntry, MembreExclu, MoisArchive, ObjectifAnnuel, PerspectivePeriode, PlanAnnuel, PlanningSlot, PointManuel, ProjectTask, ReferentJour, RoadmapItem, TeamMember, TimeEntry } from '../types';
 import {
   absences as seedAbsences,
   apiConnections as seedApiConnections,
@@ -37,6 +37,9 @@ import {
   syncRemoveMembreExclu,
   syncSetGroupeTeams,
   syncRemoveGroupeTeams,
+  syncRemovePerspective,
+  syncSetPerspective,
+  syncSetPlanAnnuel,
   syncRemovePointReunion,
   syncRemoveCopil,
   syncRemoveJournalEntry,
@@ -84,6 +87,10 @@ export interface SharedSnapshot {
   /** Les personnes du groupe que l'équipe a écartées, pour qu'une lecture du groupe ne les
    *  repropose pas indéfiniment. */
   membresExclus: MembreExclu[];
+  /** Perspectives écrites à la clôture de chaque période — une par période. */
+  perspectives: PerspectivePeriode[];
+  /** Plan de développement annuel — un par année. */
+  plansAnnuels: PlanAnnuel[];
   /** Relevé mensuel de la charge, produit par le serveur. En lecture seule ici : aucune
    *  action du navigateur ne l'écrit, il arrive avec l'instantané. */
   chargeArchive: MoisArchive[];
@@ -143,6 +150,19 @@ export interface StoreState extends SharedSnapshot {
   /** Réintègre une personne écartée : elle sera de nouveau proposée à l'import. */
   reintegrerMembre: (exclusionId: string) => void;
 
+  /** Écrit (ou réécrit) les perspectives d'une période. */
+  setPerspective: (periodeId: string, patch: Partial<Omit<PerspectivePeriode, 'id' | 'periodeId'>>, auteur?: string) => void;
+  removePerspective: (periodeId: string) => void;
+
+  /** Crée le plan de l'année s'il n'existe pas, puis applique la modification. */
+  majPlanAnnuel: (annee: number, patch: Partial<Pick<PlanAnnuel, 'vision'>>, auteur?: string) => void;
+  addObjectifAnnuel: (annee: number, objectif: Omit<ObjectifAnnuel, 'id'>, auteur?: string) => void;
+  updateObjectifAnnuel: (annee: number, id: string, patch: Partial<ObjectifAnnuel>, auteur?: string) => void;
+  removeObjectifAnnuel: (annee: number, id: string, auteur?: string) => void;
+  addIndicateur: (annee: number, indicateur: Omit<Indicateur, 'id'>, auteur?: string) => void;
+  updateIndicateur: (annee: number, id: string, patch: Partial<Indicateur>, auteur?: string) => void;
+  removeIndicateur: (annee: number, id: string, auteur?: string) => void;
+
   addApiConnection: (connection: Omit<ApiConnection, 'id'>) => void;
   updateApiConnection: (id: string, patch: Partial<ApiConnection>) => void;
   removeApiConnection: (id: string) => void;
@@ -192,6 +212,8 @@ const emptyCollections = (): SharedSnapshot => ({
   pointsReunion: [],
   groupeTeams: [],
   membresExclus: [],
+  perspectives: [],
+  plansAnnuels: [],
   chargeArchive: [],
 });
 
@@ -213,6 +235,11 @@ const seedCollections = (): SharedSnapshot => ({
   // vérification contre un 404 que personne ne saurait interpréter.
   groupeTeams: [],
   membresExclus: [],
+  // Ni perspectives ni plan d'exemple : ce sont les deux seules choses de l'application que
+  // personne ne peut écrire à la place de l'équipe. Un texte d'exemple y serait pris pour
+  // le sien, et se retrouverait un jour projeté en réunion.
+  perspectives: [],
+  plansAnnuels: [],
   // Le relevé mensuel n'existe qu'en mode client/serveur : c'est le serveur qui arrête
   // les mois, et lui seul tourne quand personne n'a l'application ouverte.
   chargeArchive: [],
@@ -293,6 +320,36 @@ function syncWriteRecord<K extends 'tasks' | 'roadmapItems' | 'copils'>(
       requestResync();
     }
   );
+}
+
+/**
+ * Applique une modification au plan de l'année, en le CRÉANT s'il n'existe pas.
+ *
+ * Un plan annuel n'a pas d'écran de création : on ouvre l'année et on écrit. Exiger un
+ * « créer le plan 2027 » préalable n'ajouterait qu'un clic et un état vide de plus.
+ */
+function appliquerAuPlan(
+  plans: PlanAnnuel[],
+  annee: number,
+  modifier: (plan: PlanAnnuel) => PlanAnnuel,
+  auteur?: string
+): PlanAnnuel[] {
+  const base: PlanAnnuel = plans.find((p) => p.annee === annee) ?? {
+    id: `plan-${annee}`,
+    annee,
+    vision: '',
+    objectifs: [],
+    indicateurs: [],
+    modifieLe: new Date().toISOString(),
+  };
+  const maj: PlanAnnuel = { ...modifier(base), modifieLe: new Date().toISOString(), ...(auteur ? { modifiePar: auteur } : {}) };
+  return plans.some((p) => p.annee === annee) ? plans.map((p) => (p.annee === annee ? maj : p)) : [...plans, maj];
+}
+
+function planDeLAnnee(plans: PlanAnnuel[], annee: number): PlanAnnuel {
+  const plan = plans.find((p) => p.annee === annee);
+  if (!plan) throw new Error(`Plan ${annee} introuvable juste après sa modification.`);
+  return plan;
 }
 
 function sanitizeConnection<T extends Partial<ApiConnection>>(connection: T): T {
@@ -529,6 +586,88 @@ export const useStore = create<StoreState>()(
       reintegrerMembre: (exclusionId) => {
         set((s) => ({ membresExclus: s.membresExclus.filter((e) => e.id !== exclusionId) }));
         syncWrite('réintégration', syncRemoveMembreExclu(exclusionId));
+      },
+
+      setPerspective: (periodeId, patch, auteur) => {
+        const existant = get().perspectives.find((p) => p.periodeId === periodeId);
+        const item: PerspectivePeriode = {
+          id: existant?.id ?? `pp-${periodeId}`,
+          periodeId,
+          perspectives: existant?.perspectives ?? '',
+          etat: existant?.etat ?? 'brouillon',
+          ...existant,
+          ...patch,
+          modifieLe: new Date().toISOString(),
+          ...(auteur ? { auteur } : {}),
+        };
+        // Arrêter horodate, revenir au brouillon efface l'horodatage : une date d'arrêt qui
+        // survivrait à une réouverture ferait passer un texte en cours de réécriture pour
+        // un texte validé.
+        if (item.etat === 'arrete' && !item.arreteLe) item.arreteLe = item.modifieLe;
+        if (item.etat === 'brouillon') delete item.arreteLe;
+        set((s) => ({
+          perspectives: s.perspectives.some((p) => p.periodeId === periodeId)
+            ? s.perspectives.map((p) => (p.periodeId === periodeId ? item : p))
+            : [...s.perspectives, item],
+        }));
+        syncWrite('perspectives', syncSetPerspective(item));
+      },
+      removePerspective: (periodeId) => {
+        set((s) => ({ perspectives: s.perspectives.filter((p) => p.periodeId !== periodeId) }));
+        syncWrite('perspectives', syncRemovePerspective(periodeId));
+      },
+
+      majPlanAnnuel: (annee, patch, auteur) => {
+        set((s) => ({ plansAnnuels: appliquerAuPlan(s.plansAnnuels, annee, (plan) => ({ ...plan, ...patch }), auteur) }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      addObjectifAnnuel: (annee, objectif, auteur) => {
+        const item: ObjectifAnnuel = { ...objectif, id: nextId('obj') };
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(s.plansAnnuels, annee, (plan) => ({ ...plan, objectifs: [...plan.objectifs, item] }), auteur),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      updateObjectifAnnuel: (annee, id, patch, auteur) => {
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(
+            s.plansAnnuels,
+            annee,
+            (plan) => ({ ...plan, objectifs: plan.objectifs.map((o) => (o.id === id ? { ...o, ...patch } : o)) }),
+            auteur
+          ),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      removeObjectifAnnuel: (annee, id, auteur) => {
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(s.plansAnnuels, annee, (plan) => ({ ...plan, objectifs: plan.objectifs.filter((o) => o.id !== id) }), auteur),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      addIndicateur: (annee, indicateur, auteur) => {
+        const item: Indicateur = { ...indicateur, id: nextId('ind') };
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(s.plansAnnuels, annee, (plan) => ({ ...plan, indicateurs: [...plan.indicateurs, item] }), auteur),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      updateIndicateur: (annee, id, patch, auteur) => {
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(
+            s.plansAnnuels,
+            annee,
+            (plan) => ({ ...plan, indicateurs: plan.indicateurs.map((i) => (i.id === id ? { ...i, ...patch } : i)) }),
+            auteur
+          ),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
+      },
+      removeIndicateur: (annee, id, auteur) => {
+        set((s) => ({
+          plansAnnuels: appliquerAuPlan(s.plansAnnuels, annee, (plan) => ({ ...plan, indicateurs: plan.indicateurs.filter((i) => i.id !== id) }), auteur),
+        }));
+        syncWrite('plan annuel', syncSetPlanAnnuel(planDeLAnnee(get().plansAnnuels, annee)));
       },
 
       updatePointReunion: (id, texte) => {

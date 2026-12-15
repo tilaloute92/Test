@@ -58,6 +58,37 @@ function capaciteDuMois(annee, mois, members, absences) {
   return Math.max(0, Math.round(capacite));
 }
 
+/**
+ * Les compteurs du mois : ce que les heures seules ne disent pas.
+ *
+ * Ajoutés après coup, pour que le bilan trimestriel et annuel ne se réduise pas à un volume
+ * d'heures. Ils ne peuvent PAS être reconstitués pour les mois déjà archivés : un relevé pris
+ * avant leur existence n'en porte aucun, et le bilan doit alors écrire « non relevé » plutôt
+ * que zéro — zéro tâche terminée et pas de mesure sont deux choses différentes.
+ */
+function compteursDuMois(snapshot, prefixe) {
+  const compteurs = {
+    terminees: { Projet: 0, Incident: 0, MCO: 0, Demande: 0 },
+    echeancesTenues: 0,
+    echeancesAvecDate: 0,
+    incidentsCritiques: 0,
+  };
+  for (const t of snapshot.tasks) {
+    if (String(t.createdAt ?? '').startsWith(prefixe) && t.type === 'Incident' && t.priority === 'critique') {
+      compteurs.incidentsCritiques += 1;
+    }
+    const fini = String(t.completedAt ?? '');
+    if (!fini.startsWith(prefixe)) continue;
+    if (compteurs.terminees[t.type] !== undefined) compteurs.terminees[t.type] += 1;
+    if (t.dueDate) {
+      compteurs.echeancesAvecDate += 1;
+      // Terminée le jour de l'échéance : tenue. L'échéance est une date, pas une heure.
+      if (fini.slice(0, 10) <= t.dueDate) compteurs.echeancesTenues += 1;
+    }
+  }
+  return compteurs;
+}
+
 function releveDuMois(snapshot, annee, mois) {
   const prefixe = `${annee}-${String(mois + 1).padStart(2, '0')}`;
   const taches = new Map(snapshot.tasks.map((t) => [t.id, t]));
@@ -79,6 +110,7 @@ function releveDuMois(snapshot, annee, mois) {
     heuresSansTache: arrondi(heuresSansTache),
     total: arrondi(total),
     capacite: capaciteDuMois(annee, mois, snapshot.members, snapshot.absences),
+    compteurs: compteursDuMois(snapshot, prefixe),
   };
 }
 
@@ -113,6 +145,9 @@ export function relevesAAjouter(snapshot, archive, { now = new Date(), cutoff } 
     // mais il GÈLERAIT ce zéro : une saisie faite en retard sur ce mois, chose courante,
     // ne compterait plus une fois le mois sorti de la fenêtre. On archive ce qu'il y a à
     // conserver, pas le vide.
+    // Un mois SANS LA MOINDRE HEURE n'est pas archivé, même s'il porte des compteurs : le
+    // relevé gèlerait un zéro qu'une saisie tardive — chose courante — ne pourrait plus
+    // corriger. Un mois où l'on n'a rien saisi n'est pas un mois où l'on n'a rien fait.
     if (releve.total === 0) continue;
     nouveaux.push({
       ...releve,

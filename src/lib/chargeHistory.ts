@@ -1,6 +1,6 @@
 import { PERIOD_HOURS, toISODate } from './date';
 import { cutoffDate, RETENTION_ACTIVITE_JOURS } from './retention';
-import type { Absence, MoisArchive, ProjectTask, TaskType, TeamMember, TimeEntry } from '../types';
+import type { Absence, CompteursMois, MoisArchive, ProjectTask, TaskType, TeamMember, TimeEntry } from '../types';
 
 /**
  * Historique de la charge, mois par mois.
@@ -34,9 +34,16 @@ export interface MoisCharge {
   issuDuReleve?: boolean;
   /** Relevé pris alors qu'une partie des saisies avait déjà disparu : chiffre plancher. */
   partiel?: boolean;
+  /** Tâches terminées, échéances tenues, incidents critiques. ABSENT quand le mois vient
+   *  d'un relevé pris avant que ces compteurs n'existent : c'est « non relevé », pas zéro. */
+  compteurs?: CompteursMois;
 }
 
 const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+function compteursVides(): CompteursMois {
+  return { terminees: { Projet: 0, Incident: 0, MCO: 0, Demande: 0 }, echeancesTenues: 0, echeancesAvecDate: 0, incidentsCritiques: 0 };
+}
 
 function cleMois(iso: string): string {
   return iso.slice(0, 7);
@@ -87,13 +94,40 @@ export function historiqueCharge(opts: {
   /** Injectable pour les tests ; par défaut aujourd'hui. */
   maintenant?: Date;
 }): MoisCharge[] {
-  const { nbMois, timeEntries, tasks, members, absences } = opts;
+  const maintenant = opts.maintenant ?? new Date();
+  const cles: string[] = [];
+  for (let i = opts.nbMois - 1; i >= 0; i--) {
+    const d = new Date(maintenant.getFullYear(), maintenant.getMonth() - i, 1);
+    cles.push(cleMois(toISODate(d)));
+  }
+  return chargeDesMois({ ...opts, cles });
+}
+
+/**
+ * La charge de mois DÉSIGNÉS, par leur clé « AAAA-MM ».
+ *
+ * Même règle que l'historique — c'en est le cœur, extrait pour que le bilan par trimestre,
+ * semestre et année (voir bilan.ts) lise exactement la même chose que le graphique. Deux
+ * calculs parallèles finiraient par donner deux chiffres pour le même mois, et l'équipe ne
+ * saurait pas lequel croire.
+ */
+export function chargeDesMois(opts: {
+  cles: string[];
+  timeEntries: TimeEntry[];
+  tasks: ProjectTask[];
+  members: TeamMember[];
+  absences: Absence[];
+  archive?: MoisArchive[];
+  retentionJours?: number;
+  maintenant?: Date;
+}): MoisCharge[] {
+  const { cles, timeEntries, tasks, members, absences } = opts;
   const maintenant = opts.maintenant ?? new Date();
 
   const mois: MoisCharge[] = [];
   const index = new Map<string, MoisCharge>();
-  for (let i = nbMois - 1; i >= 0; i--) {
-    const debut = new Date(maintenant.getFullYear(), maintenant.getMonth() - i, 1);
+  for (const cle of cles) {
+    const debut = new Date(Number(cle.slice(0, 4)), Number(cle.slice(5, 7)) - 1, 1);
     const m: MoisCharge = {
       debut,
       label: `${MOIS_COURTS[debut.getMonth()]} ${String(debut.getFullYear()).slice(2)}`,
@@ -103,8 +137,32 @@ export function historiqueCharge(opts: {
       capacite: capaciteDuMois(debut.getFullYear(), debut.getMonth(), members, absences),
     };
     mois.push(m);
-    index.set(cleMois(toISODate(debut)), m);
+    index.set(cle, m);
   }
+
+  // Compteurs des mois VIVANTS, calculés sur les tâches qu'on a encore. Les mois remplacés
+  // par un relevé plus bas reprendront ceux du relevé, s'il en porte.
+  for (const t of tasks) {
+    if (t.createdAt && t.type === 'Incident' && t.priority === 'critique') {
+      const ouverture = index.get(cleMois(t.createdAt));
+      if (ouverture) {
+        ouverture.compteurs ??= compteursVides();
+        ouverture.compteurs.incidentsCritiques += 1;
+      }
+    }
+    if (!t.completedAt) continue;
+    const m = index.get(cleMois(t.completedAt));
+    if (!m) continue;
+    m.compteurs ??= compteursVides();
+    m.compteurs.terminees[t.type] += 1;
+    if (t.dueDate) {
+      m.compteurs.echeancesAvecDate += 1;
+      if (t.completedAt.slice(0, 10) <= t.dueDate) m.compteurs.echeancesTenues += 1;
+    }
+  }
+  // Un mois vivant sans aucune tâche terminée a bien été MESURÉ à zéro : il porte des
+  // compteurs à zéro, et non l'absence de compteurs qui signifie « non relevé ».
+  for (const m of mois) m.compteurs ??= compteursVides();
 
   for (const e of timeEntries) {
     const m = index.get(cleMois(e.date));
@@ -135,7 +193,13 @@ export function historiqueCharge(opts: {
   for (const m of mois) {
     const cle = cleMois(toISODate(m.debut));
     const releve = releves.get(cle);
-    if (!releve || toISODate(m.debut) >= limite) continue;
+    if (toISODate(m.debut) >= limite) continue;
+    // HORS DE LA FENÊTRE DE CONSERVATION, les compteurs ne peuvent venir que du relevé :
+    // les tâches du mois ont été purgées, et les compter sur ce qui reste donnerait « 0 tâche
+    // terminée » pour un mois où l'équipe en a terminé trente. Sans relevé, le mois n'est pas
+    // mesuré, et le bilan l'écrit.
+    m.compteurs = releve?.compteurs;
+    if (!releve) continue;
     for (const n of NATURES) m.heures[n] = releve.heures[n] ?? 0;
     m.heures.Demande = releve.heures.Demande ?? 0;
     m.heuresSansTache = releve.heuresSansTache;

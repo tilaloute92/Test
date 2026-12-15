@@ -93,6 +93,8 @@ export function useServerSync(): ServerSyncState {
             pointsReunion: res.pointsReunion ?? [],
             groupeTeams: res.groupeTeams ?? [],
             membresExclus: res.membresExclus ?? [],
+            perspectives: res.perspectives ?? [],
+            plansAnnuels: res.plansAnnuels ?? [],
             chargeArchive: res.chargeArchive ?? [],
           });
         }

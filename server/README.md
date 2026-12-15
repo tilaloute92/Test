@@ -266,14 +266,50 @@ Le serveur ne parle **jamais** à Microsoft Graph : tous les appels partent du n
 le jeton délégué de la personne connectée. Le serveur ne stocke donc ni jeton, ni secret
 d'application.
 
+## Perspectives et plan annuel
+
+Deux collections d'équipe de plus, écrites par le navigateur.
+
+`perspectives` (`business-perspectives.json`), **un enregistrement par période close** :
+
+```json
+[{ "id": "pp-2026-T4", "periodeId": "2026-T4", "perspectives": "Fin de la refonte Wi-Fi…",
+   "etat": "arrete", "auteur": "A. Virgo", "modifieLe": "…", "arreteLe": "…" }]
+```
+
+`plansAnnuels` (`business-plansAnnuels.json`), **un par année**, envoyé en entier à chaque
+modification — objectifs et indicateurs sont peu nombreux et toujours modifiés depuis le
+même écran ; une route par sous-objet n'ouvrirait que la porte aux écritures partielles
+incohérentes.
+
+| Route | Ce qu'elle fait |
+|---|---|
+| `PUT /api/data/perspectives/:periodeId` | Écrit les perspectives d'une période. |
+| `DELETE /api/data/perspectives/:periodeId` | Les retire. |
+| `PUT /api/data/plans-annuels/:annee` | Écrit le plan de l'année (année validée côté serveur). |
+
+**Les chiffres du bilan ne sont jamais stockés** : ils se recalculent à partir des saisies et
+du relevé mensuel (voir `src/lib/bilan.ts` côté navigateur). Les figer à côté du texte
+reviendrait à garder deux vérités, dont l'une vieillit mal.
+
 ## Relevé mensuel de la charge
 
 `data/equipes/<id>/charge-archive.json`, une ligne par mois clos :
 
 ```json
 { "mois": "2026-10", "heures": { "Projet": 67, "Incident": 41, "MCO": 65, "Demande": 1.5 },
-  "heuresSansTache": 24, "total": 198.5, "capacite": 737, "partiel": false, "arreteLe": "2026-11-06T10:54:12Z" }
+  "heuresSansTache": 24, "total": 198.5, "capacite": 737, "partiel": false, "arreteLe": "2026-11-06T10:54:12Z",
+  "compteurs": { "terminees": { "Projet": 9, "Incident": 12, "MCO": 7, "Demande": 3 },
+                 "echeancesTenues": 24, "echeancesAvecDate": 31, "incidentsCritiques": 3 } }
 ```
+
+`compteurs` a été **ajouté après coup**, pour le bilan trimestriel et annuel : les heures
+seules ne disent ni combien de tâches ont abouti, ni si les échéances ont été tenues. Il ne
+peut pas être reconstitué pour les mois déjà archivés — un relevé pris avant son existence
+n'en porte pas, et le bilan écrit alors « non relevé » plutôt que zéro. Hors de la fenêtre
+de conservation, ces compteurs ne sont JAMAIS recalculés sur les tâches restantes : les
+tâches du mois ont été purgées, et les compter donnerait « 0 tâche terminée » pour un mois
+où l'équipe en a terminé trente.
 
 À quoi ça sert : l'historique de charge se calcule sur les saisies de temps, qui partent
 avec leur tâche à la purge. Sans relevé, raccourcir la conservation vide le graphique par
