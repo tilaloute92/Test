@@ -36,6 +36,8 @@ import { cadresAEviter, GABARITS, ligneDeBase, texteDuTitre, type GenreCadre, ty
 import { couleurFamille, familleDe } from '../lib/familles'
 import { couleurGrappe } from '../lib/couleurs'
 import {
+  droiteCentree,
+  ecartsDesDroites,
   insertIndexAt,
   linkGeometry,
   parallelOffsets,
@@ -60,7 +62,8 @@ import { DRAG_MIME } from '../lib/dnd'
 import { demiAccroche } from '../lib/accroches'
 import { boiteAccroche, prolongementSilhouette, type Prolongement } from '../lib/empreinte'
 import { imageDuType, retraitsImage } from '../lib/imagesTypes'
-import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type NetLink, type UsageVlan } from '../types'
+import type { BoutDeLiaison } from '../lib/raccords'
+import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type NetLink, type NetNode, type UsageVlan } from '../types'
 
 /**
  * De combien prolonger une liaison au bout qui touche un équipement de ce type : jusqu'au bord
@@ -69,6 +72,11 @@ import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type Net
 function prolongementVers(type: string | undefined): Prolongement {
   const image = type ? imageDuType(type) : null
   return image ? retraitsImage(image, boiteAccroche()) : prolongementSilhouette()
+}
+
+/** Le bout d'une liaison côté équipement : son prolongement, et le centre vers lequel il va. */
+function boutVers(noeud: NetNode | undefined): BoutDeLiaison {
+  return { ...prolongementVers(noeud?.kind), centre: noeud ? { x: noeud.x, y: noeud.y } : undefined }
 }
 
 /** Un tronçon droit, raccourci à ses deux bouts ; rien s'il est en biais ou trop court pour porter un texte. */
@@ -1161,8 +1169,19 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       const values = parallelOffsets(group.length)
       group.forEach((link, i) => offsets.set(link.id, values[i]))
     }
+    // Les droites tirées de centre à centre s'écartent dès qu'elles partagent un axe : mêmes
+    // équipements, ou équipements alignés. (L'apparence est lue dans son réglage commun.)
+    void apparence
+    const droites = display.links.flatMap((link) => {
+      const from = nodeById.get(link.from)
+      const to = nodeById.get(link.to)
+      if (!from || !to || link.waypoints?.length) return []
+      if (!droiteCentree(link.shape && link.shape !== 'auto' ? link.shape : linkStyle)) return []
+      return [{ id: link.id, a: { x: from.x, y: from.y }, b: { x: to.x, y: to.y } }]
+    })
+    for (const [id, ecart] of ecartsDesDroites(droites)) offsets.set(id, ecart)
     return offsets
-  }, [display.links])
+  }, [display.links, nodeById, linkStyle, apparence])
 
   const style = modeStyle(viewMode)
 
@@ -1219,6 +1238,9 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
    * c'est alors un choix.
    */
   const spreads = useMemo(() => {
+    // L'apparence décide de ce qu'une droite vient toucher : le calcul la lit dans son réglage
+    // commun, hors de vue de l'analyse statique.
+    void apparence
     // Les tracés rangés répartissent eux-mêmes leurs accroches, en connaissant tout le plan.
     if (!spreadLinks || tracesRanges) return new Map<string, SpreadResult>()
     const inputs = display.links.flatMap((link) => {
@@ -1228,8 +1250,9 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       const waypoints = link.waypoints ?? []
       const towardA = waypoints[0] ?? { x: to.x, y: to.y }
       const towardB = waypoints[waypoints.length - 1] ?? { x: from.x, y: from.y }
-      // Un tracé dessiné à la main ne se fait pas déplacer, pas même ses accroches.
-      const drawn = waypoints.length > 0
+      // Un tracé dessiné à la main ne se fait pas déplacer, pas même ses accroches. Une droite
+      // entre deux silhouettes vise leurs centres : elle ne prend pas de place sur un côté.
+      const drawn = waypoints.length > 0 || droiteCentree(link.shape && link.shape !== 'auto' ? link.shape : linkStyle)
       return [
         {
           id: link.id,
@@ -1249,7 +1272,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       ]
     })
     return spreadAnchors(inputs)
-  }, [display.links, nodeById, spreadLinks, tracesRanges])
+  }, [display.links, nodeById, spreadLinks, tracesRanges, linkStyle, apparence])
 
   /**
    * Tracés calculés une fois pour toutes : les liaisons en ont besoin pour se dessiner, et
@@ -2247,7 +2270,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   brins={brins.length}
                   leger={recette.etiquettesLegeres}
                   selected={brins.some((brin) => selectedLinks.includes(brin.id))}
-                  prolonge={apparence === 'symboles' ? { debut: prolongementVers(nodeById.get(link.from)?.kind), fin: prolongementVers(nodeById.get(link.to)?.kind) } : undefined}
+                  prolonge={apparence === 'symboles' ? { debut: boutVers(nodeById.get(link.from)), fin: boutVers(nodeById.get(link.to)) } : undefined}
                   labels={labels.get(link.id) ?? []}
                   hops={crossings.get(link.id) ?? []}
                   color={linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color}

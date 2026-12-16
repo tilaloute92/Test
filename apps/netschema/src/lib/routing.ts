@@ -1,4 +1,4 @@
-import { boiteAccroche } from './empreinte'
+import { apparenceCourante, boiteAccroche } from './empreinte'
 import {
   NODE_H,
   NODE_W,
@@ -287,6 +287,49 @@ export function attachSide(attach: Attach): Side {
       : 'top'
 }
 
+/**
+ * Une droite entre deux silhouettes vise leurs centres, au lieu de partir du milieu d'un côté.
+ *
+ * Une carte remplit son cadre : le milieu d'un côté est un point de départ naturel. Une
+ * silhouette non — une droite en biais partie du milieu du bas passe sous le symbole, barre
+ * son nom, et paraît ne se raccorder à rien. Visant le centre, elle sort de la figure dans sa
+ * propre direction, comme sur n'importe quel plan de réseau.
+ */
+export function droiteCentree(shape: LinkShape | undefined): boolean {
+  return shape === 'straight' && apparenceCourante() === 'symboles'
+}
+
+/**
+ * Point où une droite quitte le cadre d'un équipement en visant `cible` depuis son centre.
+ *
+ * `ecart` la décale parallèlement à elle-même : deux câbles entre les mêmes équipements ne se
+ * confondent pas. La normale est toujours tournée du même côté, quel que soit le sens de la
+ * liaison — sinon deux câbles saisis en sens inverse se décaleraient l'un sur l'autre.
+ * Rend `null` quand la cible est dans le cadre : il n'y a pas de sortie.
+ */
+function sortieVers(node: Point, cible: Point, ecart: number): Point | null {
+  const dx = cible.x - node.x
+  const dy = cible.y - node.y
+  const norme = Math.hypot(dx, dy)
+  if (norme < 1) return null
+  const { w, h } = boiteAccroche()
+  let nx = -dy / norme
+  let ny = dx / norme
+  if (nx < 0 || (nx === 0 && ny < 0)) {
+    nx = -nx
+    ny = -ny
+  }
+  const decale = clamp(ecart, Math.min(w, h) / 2 - 8)
+  const ox = node.x + nx * decale
+  const oy = node.y + ny * decale
+  const tx = dx > 0 ? (node.x + w / 2 - ox) / dx : dx < 0 ? (node.x - w / 2 - ox) / dx : Infinity
+  const ty = dy > 0 ? (node.y + h / 2 - oy) / dy : dy < 0 ? (node.y - h / 2 - oy) / dy : Infinity
+  const t = Math.min(tx, ty)
+  if (!(t > 0) || t >= 1) return null
+  // Au centième : le chemin SVG reste lisible, et l'écart ne se voit pas.
+  return { x: Math.round((ox + dx * t) * 100) / 100, y: Math.round((oy + dy * t) * 100) / 100 }
+}
+
 /** Insère les coudes nécessaires pour relier deux points à angles droits. */
 function elbow(from: Point, to: Point, verticalFirst: boolean): Point[] {
   if (Math.abs(from.x - to.x) < 1 || Math.abs(from.y - to.y) < 1) return []
@@ -378,8 +421,19 @@ export function linkGeometry(a: NetNode, b: NetNode, options: RouteOptions): Lin
   const sideB = options.attachB
     ? attachSide(options.attachB)
     : sideToward(b, waypoints[waypoints.length - 1] ?? { x: a.x, y: a.y }, options.anchorB)
-  const from = options.attachA ? attachToPoint(a, options.attachA) : anchorPoint(a, sideA, options.offsetA ?? offset)
-  const to = options.attachB ? attachToPoint(b, options.attachB) : anchorPoint(b, sideB, options.offsetB ?? offset)
+  let from = options.attachA ? attachToPoint(a, options.attachA) : anchorPoint(a, sideA, options.offsetA ?? offset)
+  let to = options.attachB ? attachToPoint(b, options.attachB) : anchorPoint(b, sideB, options.offsetB ?? offset)
+  if (droiteCentree(shape)) {
+    // Un bout laissé libre vise le point suivant depuis le centre de sa figure ; un côté ou un
+    // point d'accroche choisi à la main reste où on l'a mis.
+    const libreA = !options.attachA && (options.anchorA === undefined || options.anchorA === 'auto')
+    const libreB = !options.attachB && (options.anchorB === undefined || options.anchorB === 'auto')
+    // Une droite qui passe par des points posés à la main a déjà son chemin : pas d'écart.
+    const ecart = waypoints.length === 0 ? offset : 0
+    const fixeA = from
+    if (libreA) from = sortieVers(a, waypoints[0] ?? (libreB ? b : to), ecart) ?? from
+    if (libreB) to = sortieVers(b, waypoints[waypoints.length - 1] ?? (libreA ? a : fixeA), ecart) ?? to
+  }
   const lane = options.lane ?? 0
   const nodes = [from, ...waypoints, to]
 
@@ -509,6 +563,53 @@ export function pointAlong(
  */
 export function parallelOffsets(count: number, spacing = 16): number[] {
   return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * spacing)
+}
+
+/** Deux droites de même axe se confondent si elles sont à moins de cela l'une de l'autre… */
+const MEME_AXE = 4
+/** … et se recouvrent sur plus de cela. */
+const RECOUVREMENT = 12
+
+/**
+ * Écart latéral à donner aux droites tirées de centre à centre qui, sans cela, se
+ * confondraient : plusieurs câbles entre les mêmes équipements, mais aussi des équipements
+ * alignés — de A vers B et de A vers C, quand B est sur le chemin de C, c'est le même trait
+ * jusqu'à B. Chaque groupe s'étale de part et d'autre de son axe ; les droites seules ne
+ * bougent pas et n'apparaissent pas dans le résultat.
+ */
+export function ecartsDesDroites(droites: { id: string; a: Point; b: Point }[], pas = 16): Map<string, number> {
+  const chef = droites.map((_, index) => index)
+  const racine = (index: number): number => (chef[index] === index ? index : (chef[index] = racine(chef[index])))
+  for (let i = 0; i < droites.length; i += 1) {
+    const { a, b } = droites[i]
+    const longueur = Math.hypot(b.x - a.x, b.y - a.y)
+    if (longueur < 1) continue
+    const ux = (b.x - a.x) / longueur
+    const uy = (b.y - a.y) / longueur
+    for (let j = i + 1; j < droites.length; j += 1) {
+      const mesures = [droites[j].a, droites[j].b].map((point) => ({
+        ecart: Math.abs((point.x - a.x) * uy - (point.y - a.y) * ux),
+        leLong: (point.x - a.x) * ux + (point.y - a.y) * uy,
+      }))
+      if (mesures.some((mesure) => mesure.ecart > MEME_AXE)) continue
+      const debut = Math.max(0, Math.min(mesures[0].leLong, mesures[1].leLong))
+      const fin = Math.min(longueur, Math.max(mesures[0].leLong, mesures[1].leLong))
+      if (fin - debut > RECOUVREMENT) chef[racine(i)] = racine(j)
+    }
+  }
+  const groupes = new Map<number, string[]>()
+  droites.forEach((droite, index) => {
+    const cle = racine(index)
+    groupes.set(cle, [...(groupes.get(cle) ?? []), droite.id])
+  })
+  const ecarts = new Map<string, number>()
+  for (const ids of groupes.values()) {
+    if (ids.length < 2) continue
+    const valeurs = parallelOffsets(ids.length, pas)
+    // Toujours dans le même ordre : le plan ne change pas d'un calcul à l'autre.
+    ;[...ids].sort().forEach((id, rang) => ecarts.set(id, valeurs[rang]))
+  }
+  return ecarts
 }
 
 /** Distance d'un point à un segment, et projection sur ce segment. */

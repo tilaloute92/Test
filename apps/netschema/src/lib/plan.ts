@@ -4,7 +4,7 @@ import { apparenceCourante, boiteAccroche, debordBas } from './empreinte'
 import { regrouperBrins, traceeALaMain, type Faisceaux } from './faisceaux'
 import { tracerLibre, type FilLibre, type OptionsLibre } from './libre'
 import { recetteDe, type StyleRendu } from './rendu'
-import { attachToPoint, linkGeometry, resolveSide, type LinkGeometry, type Point } from './routing'
+import { attachToPoint, droiteCentree, ecartsDesDroites, linkGeometry, resolveSide, type LinkGeometry, type Point } from './routing'
 import { traitsConfondus, type TraitASeparer } from './separer'
 import { spreadAnchors, type SpreadInput } from './spread'
 import { ecrireTraits, tracerFils, type Encombrement, type FilATracer, type Jonction, type TraitAEcrire, type TraitFixe } from './traces'
@@ -286,32 +286,42 @@ export function tracerPlan(nodes: NetNode[], links: NetLink[], options: OptionsP
 
   const fixes: TraitFixe[] = []
   if (formes.length > 0) {
-    // Deux droites qui quittent un équipement du même côté n'en partent pas du même point.
+    // Deux droites qui quittent un équipement du même côté n'en partent pas du même point. Entre
+    // deux silhouettes, une droite vise les centres : elle ne prend pas de place sur un côté.
     const entrees: SpreadInput[] = formes.map(({ link, from, to }) => {
       const premier = link.waypoints?.[0] ?? to
       const dernier = link.waypoints?.[link.waypoints.length - 1] ?? from
+      const centree = droiteCentree(link.shape)
       return {
         id: link.id,
         a: {
           nodeId: link.from,
           side: resolveSide(from, premier, { forced: link.anchorA, attach: link.attachA }),
           toward: { x: premier.x, y: premier.y },
-          fixed: link.attachA !== undefined,
+          fixed: link.attachA !== undefined || centree,
         },
         b: {
           nodeId: link.to,
           side: resolveSide(to, dernier, { forced: link.anchorB, attach: link.attachB }),
           toward: { x: dernier.x, y: dernier.y },
-          fixed: link.attachB !== undefined,
+          fixed: link.attachB !== undefined || centree,
         },
       }
     })
     const ecarts = spreadAnchors(entrees)
+    // Plusieurs droites sur le même axe — mêmes équipements, ou équipements alignés — courent
+    // côte à côte, pas l'une sur l'autre.
+    const cotes = ecartsDesDroites(
+      formes
+        .filter(({ link }) => droiteCentree(link.shape) && !link.waypoints?.length)
+        .map(({ link, from, to }) => ({ id: link.id, a: { x: from.x, y: from.y }, b: { x: to.x, y: to.y } })),
+    )
     for (const { link, from, to } of formes) {
       const ecart = ecarts.get(link.id)
       const geometry = linkGeometry(from, to, {
         style: 'orthogonal',
         shape: link.shape,
+        offset: droiteCentree(link.shape) ? cotes.get(link.id) : undefined,
         waypoints: link.waypoints,
         anchorA: link.anchorA,
         anchorB: link.anchorB,
