@@ -27,9 +27,12 @@ installation complète.
 ---
 > **Nouveautés de la version 2.3.0**
 >
-> Rien à faire de particulier à l'installation : ces fonctions arrivent avec le paquet et
-> n'ajoutent ni service, ni port, ni dépendance. Deux d'entre elles demandent une action
-> côté Entra ID ou côté équipe, signalée ci-dessous.
+> Pour une **nouvelle installation**, rien de particulier : ces fonctions arrivent avec le
+> paquet et n'ajoutent ni service, ni port, ni dépendance. Une seule demande une action côté
+> Entra ID (le groupe Teams).
+>
+> Pour une **mise à jour**, lisez les deux paragraphes qui suivent le tableau : la
+> conservation des tâches terminées change, et la purge s'exécute au premier démarrage.
 >
 > | Nouveauté | Où | Action d'installation |
 > | --- | --- | --- |
@@ -401,7 +404,7 @@ planning qui visaient une tâche purgée sont **vidés, pas supprimés**.
 
 **L'historique de charge ne dépend pas de cette durée.** Avant chaque purge, et dans le même
 passage, le service relève le mois clos — heures par nature, total, capacité, tâches
-terminées, échéances tenues — dans `data/equipes/<id>/business-chargeArchive.json`, qui ne
+terminées, échéances tenues — dans `data\equipes\<id>\charge-archive.json`, qui ne
 se purge pas. Le graphique 3/6/12 mois et les bilans par trimestre, semestre et année lisent
 les saisies pour les mois récents et ce relevé pour les plus anciens, et ils écrivent
 lesquels. Ce qui disparaît avec les tâches est le **détail** : qui a fait quoi sur une tâche
@@ -737,6 +740,11 @@ navigateur de chaque utilisateur, qui peut les exporter depuis *Paramètres →
 Sauvegarde*.
 
 ## Mettre à jour vers une version ultérieure
+
+> **Avant toute mise à jour : `.\Backup-SuiviInfra.ps1`.** Il n'y a pas de corbeille, et
+> une version peut changer une règle de conservation. Pour la 2.3.0 en particulier, lisez
+> l'encadré **Nouveautés** en tête de ce document : la conservation des tâches terminées
+> passe de 400 à 90 jours, et la purge s'exécute au premier démarrage du service mis à jour.
 
 Relancez simplement le nouveau paquet avec les **mêmes paramètres** :
 
