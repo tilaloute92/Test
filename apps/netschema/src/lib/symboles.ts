@@ -178,6 +178,41 @@ const PAR_FAMILLE: Record<string, Silhouette> = {
   'Énergie & environnement': 'baie',
 }
 
+/**
+ * Ce que chaque silhouette occupe réellement dans son cadre de 64 × 48 : gauche, droite, haut,
+ * bas. Un serveur est un pavé étroit, un commutateur une galette large — les liaisons ne
+ * viennent pas les toucher sur la même largeur. À tenir à jour avec les dessins de
+ * `Symbole.tsx` : un trait accroché hors de cette emprise s'arrête à côté de la figure.
+ */
+const EMPRISES: Record<Silhouette, [number, number, number, number]> = {
+  nuage: [4.2, 59, 4.3, 41.9],
+  routeur: [6, 58, 7, 43],
+  commutateur: [4, 60, 11, 38],
+  chassis: [9, 56, 7, 44],
+  parefeu: [7, 57, 7, 44],
+  bouclier: [12, 52, 3.5, 44.8],
+  serveur: [17, 48, 4, 45],
+  baie: [16, 49, 3, 47],
+  stockage: [14, 50, 4.5, 43.5],
+  borne: [13, 53, 2, 42],
+  poste: [9, 55, 4.5, 44.6],
+  imprimante: [7, 56, 4, 43],
+  telephone: [8, 56, 9, 43],
+  camera: [8, 55.5, 11.5, 42.5],
+  boitier: [6, 59, 12, 41],
+  service: [12, 52, 2.5, 45.5],
+}
+
+/**
+ * Demi-étendue d'une silhouette autour du centre de son cadre, dans le repère du dessin :
+ * en largeur pour des liaisons qui arrivent par le haut ou le bas, en hauteur pour celles qui
+ * arrivent par les flancs. C'est le plus court des deux côtés qui compte.
+ */
+export function demiEmprise(silhouette: Silhouette, enLargeur: boolean): number {
+  const [gauche, droite, haut, bas] = EMPRISES[silhouette]
+  return enLargeur ? Math.min(32 - gauche, droite - 32) : Math.min(24 - haut, bas - 24)
+}
+
 export function silhouetteDe(type: { id: string; icon: string; family: string }): Silhouette {
   // `Object.hasOwn` : un type nommé « constructor » ne doit pas trouver une méthode d'objet.
   if (Object.hasOwn(PAR_TYPE, type.id)) return PAR_TYPE[type.id]

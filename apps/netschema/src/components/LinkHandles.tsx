@@ -1,4 +1,4 @@
-import { linkGeometry, segmentMidpoints } from '../lib/routing'
+import { linkGeometry, segmentMidpoints, type LinkGeometry } from '../lib/routing'
 import type { LinkStyle, NetLink, NetNode } from '../types'
 
 interface Props {
@@ -7,6 +7,8 @@ interface Props {
   to: NetNode
   style: LinkStyle
   offset: number
+  /** Tracé déjà calculé par le plan, quand ce n'est pas le tracé liaison par liaison. */
+  geometry?: LinkGeometry
   onWaypointDown: (event: React.PointerEvent<SVGCircleElement>, link: NetLink, index: number) => void
   onWaypointRemove: (link: NetLink, index: number) => void
   onInsertDown: (
@@ -33,22 +35,25 @@ export function LinkHandles({
   to,
   style,
   offset,
+  geometry: fournie,
   onWaypointDown,
   onWaypointRemove,
   onInsertDown,
   onEndpointDown,
   onEndpointReset,
 }: Props) {
-  const geometry = linkGeometry(from, to, {
-    style,
-    shape: link.shape,
-    offset,
-    waypoints: link.waypoints,
-    anchorA: link.anchorA,
-    anchorB: link.anchorB,
-    attachA: link.attachA,
-    attachB: link.attachB,
-  })
+  const geometry =
+    fournie ??
+    linkGeometry(from, to, {
+      style,
+      shape: link.shape,
+      offset,
+      waypoints: link.waypoints,
+      anchorA: link.anchorA,
+      anchorB: link.anchorB,
+      attachA: link.attachA,
+      attachB: link.attachB,
+    })
 
   const endpoints: { end: 'a' | 'b'; point: { x: number; y: number }; free: boolean }[] = [
     { end: 'a', point: geometry.nodes[0], free: link.attachA !== undefined },

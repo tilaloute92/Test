@@ -47,6 +47,9 @@ import { deduceVlans } from '../lib/osi'
 import { analyserVlans } from '../lib/vlanImport'
 import { NODE_H, NODE_W } from '../types'
 import { APPARENCE_PAR_DEFAUT, lireApparence, reglerApparence, type Apparence } from '../lib/empreinte'
+import { lireRendu, recetteDe, RENDU_PAR_DEFAUT, type StyleRendu } from '../lib/rendu'
+import { demiAccroche } from '../lib/accroches'
+import { cadresDuPlan } from '../lib/cadres'
 import { modeDefinition } from '../lib/viewModes'
 import { projectionLogique, VUES_LOGIQUES, type VueLogique } from '../lib/vlanViews'
 import { firstFreeUnit, heightOf, rackOccupancy } from '../lib/racks'
@@ -210,6 +213,22 @@ function apparenceInitiale(): Apparence {
   }
   reglerApparence(choix)
   return choix
+}
+
+const CLE_RENDU = 'netschema:rendu'
+
+/**
+ * Le style de tracé des liaisons à l'ouverture : ce que dit l'adresse (`?rendu=peigne`),
+ * sinon le dernier choix, sinon le réglage de construction, sinon le style par défaut.
+ */
+function renduInitial(): StyleRendu {
+  try {
+    const adresse = typeof location !== 'undefined' ? lireRendu(new URLSearchParams(location.search).get('rendu')) : null
+    const memoire = typeof localStorage !== 'undefined' ? lireRendu(localStorage.getItem(CLE_RENDU)) : null
+    return adresse ?? memoire ?? lireRendu(import.meta.env?.VITE_RENDU) ?? RENDU_PAR_DEFAUT
+  } catch {
+    return RENDU_PAR_DEFAUT
+  }
 }
 
 /**
@@ -539,6 +558,9 @@ interface DiagramStore {
   /** Équipements dessinés en cartes rectangulaires ou en symboles (voir empreinte.ts). */
   apparence: Apparence
   setApparence: (apparence: Apparence) => void
+  /** Style de tracé des liaisons (voir rendu.ts) : un réglage du poste, pas du document. */
+  rendu: StyleRendu
+  setRendu: (rendu: StyleRendu) => void
   /** Fiche d'équipement ouverte (nouvelle interface) : l'équipement, et la page qui le porte. */
   ficheOuverte: { page: number; id: string } | null
   ouvrirFiche: (id: string, page?: number) => void
@@ -670,7 +692,7 @@ interface DiagramStore {
 
 const classeurInitial = loadLocal() ?? {
   title: 'Architecture réseau',
-  pages: [autoLayoutOf(sampleDiagram(), DEFAULT_LAYOUT)],
+  pages: [autoLayoutOf(sampleDiagram(), DEFAULT_LAYOUT, { rendu: renduInitial(), showSites: true, showZones: true, showClusters: true, showFamilies: false })],
   activePage: 0,
 }
 const pagesInitiales = classeurInitial.pages.map((page) => ({
@@ -680,8 +702,32 @@ const pagesInitiales = classeurInitial.pages.map((page) => ({
 }))
 const indexInitial = Math.max(0, Math.min(pagesInitiales.length - 1, classeurInitial.activePage ?? 0))
 
-function autoLayoutOf(diagram: Diagram, layout: LayoutOptions): Diagram {
-  return { ...diagram, nodes: autoLayout(diagram, layout) }
+/**
+ * Placement automatique. Avec un tracé d'ensemble, les rangées que trop de liaisons séparent
+ * s'écartent pour que chaque piste ait sa place ; le tracé d'origine garde l'écart régulier.
+ */
+/** Ce que le placement doit savoir de l'affichage : le style des liaisons, les cadres montrés. */
+interface PlanAffiche {
+  rendu: StyleRendu
+  showSites: boolean
+  showZones: boolean
+  showClusters: boolean
+  showFamilies: boolean
+}
+
+function autoLayoutOf(diagram: Diagram, layout: LayoutOptions, plan: PlanAffiche): Diagram {
+  const recette = recetteDe(plan.rendu)
+  if (!recette.range) return { ...diagram, nodes: autoLayout(diagram, layout) }
+  // Les tracés rangés ne longent pas les cadres : le placement leur garde de la place à côté.
+  const visibles = { sites: plan.showSites, zones: plan.showZones, grappes: plan.showClusters, familles: plan.showFamilies }
+  return {
+    ...diagram,
+    nodes: autoLayout(diagram, layout, {
+      troncs: recette.troncs,
+      cadres: (nodes) => cadresDuPlan(nodes, visibles, layout.direction),
+      accroche: (type) => demiAccroche(type, layout.direction),
+    }),
+  }
 }
 
 /**
@@ -710,6 +756,9 @@ function nettoyer<T extends object>(patch: T): Partial<T> {
   return propre as Partial<T>
 }
 
+/** Style de tracé à l'ouverture : il décide aussi de deux cases d'affichage. */
+const RENDU_INITIAL = renduInitial()
+
 /** Minuterie du projecteur de liaisons ; hors du magasin, car ce n'est pas un état. */
 let minuterieProjecteur: ReturnType<typeof setTimeout> | undefined
 
@@ -733,12 +782,12 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
   showLayerLabels: true,
   showIp: true,
   showVlans: true,
-  showSpeeds: true,
+  showSpeeds: recetteDe(RENDU_INITIAL).affichage.showSpeeds ?? true,
   showAudit: true,
   showHops: true,
   spreadLinks: true,
   showLegend: false,
-  showLags: true,
+  showLags: recetteDe(RENDU_INITIAL).affichage.showLags ?? true,
   showInterco: true,
   vueLogique: 'routage' as VueLogique,
   vlanFocus: null as string | null,
@@ -1561,7 +1610,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       nodes: [...diagram.nodes.map((node) => patched.get(node.id) ?? node), ...created],
       links: [...diagram.links, ...links],
     }
-    set((state) => ({ diagram: autoLayoutOf(merged, state.layout), selectedNodes: [], selectedLinks: [] }))
+    set((state) => ({ diagram: autoLayoutOf(merged, state.layout, state), selectedNodes: [], selectedLinks: [] }))
     get().fitView()
     return { created: created.length, updated: patched.size, links: links.length }
   },
@@ -1868,7 +1917,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       const diagram = { ...state.diagram, nodes, links }
       return {
         // Parti d'un plan vide, il n'y a rien à respecter : on range, tout simplement.
-        diagram: partiDeRien && noeuds > 0 ? autoLayoutOf(diagram, state.layout) : diagram,
+        diagram: partiDeRien && noeuds > 0 ? autoLayoutOf(diagram, state.layout, state) : diagram,
         selectedNodes: [],
         selectedLinks: [],
       }
@@ -1924,6 +1973,19 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
     reglerApparence(apparence)
     set({ apparence })
   },
+  rendu: RENDU_INITIAL,
+  setRendu: (rendu) => {
+    try {
+      localStorage.setItem(CLE_RENDU, rendu)
+    } catch {
+      // Stockage indisponible : le choix vaut pour la séance.
+    }
+    set((state) => ({
+      rendu,
+      // Le style règle ses cases en arrivant ; en revenant au classique, on rend celles du mode.
+      ...(rendu === 'classique' ? modeDefinition(state.viewMode).display : recetteDe(rendu).affichage),
+    }))
+  },
   ficheOuverte: null,
   ouvrirFiche: (id, page) => set((state) => ({ ficheOuverte: { id, page: page ?? state.activePage } })),
   fermerFiche: () => set({ ficheOuverte: null }),
@@ -1973,7 +2035,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
         annotations: [],
       }
       return {
-        diagram: autoLayoutOf(page, state.layout),
+        diagram: autoLayoutOf(page, state.layout, state),
         selectedNodes: [],
         selectedLinks: [],
         connectFrom: null,
@@ -2033,7 +2095,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
             : state.diagram.clusterColors,
       }
       return {
-        diagram: partiDeRien && !commeALOrigine ? autoLayoutOf(diagram, state.layout) : diagram,
+        diagram: partiDeRien && !commeALOrigine ? autoLayoutOf(diagram, state.layout, state) : diagram,
         selectedNodes: nodes.map((node) => node.id),
         selectedLinks: [],
         appView: 'diagram' as const,
@@ -4104,7 +4166,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       vlans: [...plan.values()].sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id)),
     }
     set((state) => ({
-      diagram: autoLayoutOf(diagram, state.layout),
+      diagram: autoLayoutOf(diagram, state.layout, state),
       selectedNodes: [],
       selectedLinks: [],
     }))
@@ -4135,7 +4197,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
   applyAutoLayout: () => {
     if (lockedStore()) return
     get().pushHistory()
-    set((state) => ({ diagram: autoLayoutOf(state.diagram, state.layout) }))
+    set((state) => ({ diagram: autoLayoutOf(state.diagram, state.layout, state) }))
     get().fitView()
   },
 
@@ -4209,6 +4271,8 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
       return {
         viewMode: mode,
         ...definition.display,
+        // Le style de tracé garde ses allègements d'un mode à l'autre.
+        ...recetteDe(state.rendu).affichage,
         // Un mode qui suppose une couche l'impose ; en le quittant, on rend la vue OSI au
         // choix de l'utilisateur plutôt que de la laisser figée sur la couche du mode.
         osi: definition.osi ?? (precedent.osi ? 'all' : state.osi),
@@ -4468,7 +4532,7 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
     set((state) => ({
       dicteeVocale: null,
       attenteVocale: false,
-      diagram: autoLayoutOf(sampleDiagram(), state.layout),
+      diagram: autoLayoutOf(sampleDiagram(), state.layout, state),
       selectedNodes: [],
       selectedLinks: [],
       connectFrom: null,

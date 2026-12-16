@@ -17,8 +17,9 @@ import { legendSize, titleBlockSize } from '../lib/layoutBlocks'
 import { NodeTooltip } from './NodeTooltip'
 import { NodeShape } from './NodeShape'
 import { Minimap } from './Minimap'
-import { LINKS, rankOf } from '../lib/catalog'
+import { LINKS, ROLES, rankOf } from '../lib/catalog'
 import { deriveDiagram, groupMembers, type DisplayNode } from '../lib/derive'
+import { textesNoeud } from '../lib/textesNoeud'
 import { setDiagramSvg } from '../lib/exportRegistry'
 import { readProjectFile } from '../lib/storage'
 import { linkColorFor, linkEndLabels, linkLabelFor } from '../lib/osi'
@@ -30,7 +31,8 @@ import { agregats, libelleAgregat, ovaleAgregat, type Agregat, type OvaleAgregat
 import { porteurs, projectionLogique, VUES_LOGIQUES } from '../lib/vlanViews'
 import { marqueInterconnexion, usagesVlans } from '../lib/vlanUsage'
 import { AggregateShape } from './AggregateShape'
-import { diagramBounds, groupBoxes, layerBands } from '../lib/layout'
+import { diagramBounds, groupBoxes, layerBands, type GroupBox } from '../lib/layout'
+import { cadresAEviter, GABARITS, ligneDeBase, texteDuTitre, type GenreCadre, type Rectangle } from '../lib/cadres'
 import { couleurFamille, familleDe } from '../lib/familles'
 import { couleurGrappe } from '../lib/couleurs'
 import {
@@ -44,12 +46,17 @@ import {
   attachToPoint,
   resolveSide,
   type LinkGeometry,
+  type Point,
 } from '../lib/routing'
-import { couperLignes, labelSize, placeLabels, type LabelCandidate, type Rect } from '../lib/labels'
+import { couperEnDeux, couperLignes, labelSize, placeLabels, POIDS_TEXTE, type LabelCandidate, type Rect } from '../lib/labels'
 import { assignLanes, corridorOf, spreadAnchors, type SpreadResult } from '../lib/spread'
+import { libelleFaisceau, regrouperBrins, traceeALaMain } from '../lib/faisceaux'
+import { recetteDe } from '../lib/rendu'
+import { tracerFils, type Encombrement, type FilATracer, type Jonction } from '../lib/traces'
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
+import { demiAccroche } from '../lib/accroches'
 import { boiteAccroche, prolongementSilhouette, type Prolongement } from '../lib/empreinte'
 import { imageDuType, retraitsImage } from '../lib/imagesTypes'
 import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type NetLink, type UsageVlan } from '../types'
@@ -61,6 +68,98 @@ import { NODE_H, NODE_W, type Annotation, type Attach, type DeviceKind, type Net
 function prolongementVers(type: string | undefined): Prolongement {
   const image = type ? imageDuType(type) : null
   return image ? retraitsImage(image, boiteAccroche()) : prolongementSilhouette()
+}
+
+/** Un tronçon droit, raccourci à ses deux bouts ; rien s'il est en biais ou trop court pour porter un texte. */
+function raccourcir(de: Point, a: Point, debut: number, fin: number): { de: Point; a: Point }[] {
+  const longueur = Math.hypot(a.x - de.x, a.y - de.y)
+  if ((Math.abs(a.x - de.x) > 0.5 && Math.abs(a.y - de.y) > 0.5) || longueur - debut - fin < 12) return []
+  const ux = (a.x - de.x) / longueur
+  const uy = (a.y - de.y) / longueur
+  return [{ de: { x: de.x + ux * debut, y: de.y + uy * debut }, a: { x: a.x - ux * fin, y: a.y - uy * fin } }]
+}
+
+/**
+ * Tronçons droits d'un tracé où son étiquette peut se poser. Une branche de tronc commun n'a
+ * que sa descente à elle ; une liaison seule, tous ses tronçons. Chacun est raccourci à ses
+ * coins, où le trait tourne et où d'autres traits le rejoignent.
+ */
+function tronconsPropres(geometry: LinkGeometry, retrait: number): { de: Point; a: Point }[] {
+  const propre = geometry.etiquette?.troncon
+  if (propre) return raccourcir(propre[0], propre[1], retrait, 0)
+  const { points } = geometry
+  return points.slice(0, -1).flatMap((de, index) =>
+    raccourcir(de, points[index + 1], index > 0 ? retrait : 0, index < points.length - 2 ? retrait : 0),
+  )
+}
+
+/**
+ * Ce que plusieurs tracés partis du même équipement ont en commun, depuis leur départ : le
+ * tronc, avant la première division. Chaque tracé est lu depuis l'équipement partagé.
+ */
+function tronconsCommuns(chemins: Point[][]): { de: Point; a: Point }[] {
+  const communs: { de: Point; a: Point }[] = []
+  const premier = chemins[0]
+  for (let i = 0; i < premier.length - 1; i += 1) {
+    const de = premier[i]
+    if (!chemins.every((chemin) => chemin.length > i + 1 && Math.hypot(chemin[i].x - de.x, chemin[i].y - de.y) < 0.5)) break
+    const longueur = Math.hypot(premier[i + 1].x - de.x, premier[i + 1].y - de.y)
+    if (longueur < 0.5) break
+    const ux = (premier[i + 1].x - de.x) / longueur
+    const uy = (premier[i + 1].y - de.y) / longueur
+    // Jusqu'où tous vont du même pas : la branche la plus courte arrête le tronc.
+    let partage = Infinity
+    let ensemble = true
+    for (const chemin of chemins) {
+      const vx = chemin[i + 1].x - de.x
+      const vy = chemin[i + 1].y - de.y
+      const avance = vx * ux + vy * uy
+      if (avance < 0.5 || Math.abs(vx * uy - vy * ux) > 0.5) partage = 0
+      else partage = Math.min(partage, avance)
+      if (Math.abs(avance - longueur) > 0.5) ensemble = false
+    }
+    if (partage > 0.5) communs.push({ de, a: { x: de.x + ux * partage, y: de.y + uy * partage } })
+    if (!ensemble || partage <= 0.5) break
+  }
+  return communs
+}
+
+/** Largeur de ce qu'un équipement montre : sa silhouette, plus étroite que son cadre d'accroche. */
+function largeurFigure(node: DisplayNode, largeurBoite: number): number {
+  // Un bloc replié empile trois figures décalées : il occupe tout son cadre.
+  const demi = node.group ? undefined : demiAccroche(node.kind, 'TB')
+  return demi === undefined ? largeurBoite : Math.min(largeurBoite, (demi + 2) * 2)
+}
+
+/**
+ * Ce qui est écrit sous une silhouette : le nom, et selon l'affichage une ou deux lignes de
+ * détail. L'obstacle a la taille de ce texte — un nom court laisse de la place de part et
+ * d'autre, que l'étiquette d'une liaison voisine peut prendre.
+ */
+function blocDuNom(node: DisplayNode, hauteurBoite: number, textes: { details: string; context: string }): Rect {
+  const lignes = node.group
+    ? [22 * 7.6, 28 * 5.6, 23 * 5.6]
+    : [
+        Math.min(22, node.name.length) * 7.6,
+        ...(textes.details ? [Math.min(28, textes.details.length) * 5.6] : []),
+        ...(textes.context ? [Math.min(26, textes.context.length) * 5.6] : []),
+      ]
+  const hauteur = lignes.length * 12 + 6
+  return {
+    x: node.x,
+    y: node.y + hauteurBoite / 2 + 2 + hauteur / 2,
+    width: Math.max(40, Math.min(122, Math.max(...lignes) + 8)),
+    height: hauteur,
+    poids: POIDS_TEXTE,
+  }
+}
+
+/** La pastille de rôle (ACTIF, A/A…) dépasse du coin d'une silhouette : une étiquette l'évite. */
+function pastilleDeRole(node: DisplayNode, largeurBoite: number, hauteurBoite: number): Rect[] {
+  const role = node.role && node.role !== 'standalone' ? ROLES[node.role] : undefined
+  if (!role) return []
+  const largeur = role.badge.length * 6 + 12
+  return [{ x: node.x + largeurBoite / 2 + 8 - largeur / 2, y: node.y - hauteurBoite / 2 + 1, width: largeur, height: 14, poids: POIDS_TEXTE }]
 }
 
 interface DragState {
@@ -120,6 +219,8 @@ interface LabelDragState {
 
 /** Écart entre deux couloirs voisins quand des liaisons doivent être séparées. */
 const LANE_STEP = 12
+/** Couleur du fond du plan : le liseré des titres posés sur un bord de cadre. */
+const FOND_DU_PLAN = '#f8fafc'
 
 interface PanState {
   pointerId: number
@@ -219,6 +320,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     [showIp, showVlans, showSpeeds],
   )
   const linkStyle = useDiagram((s) => s.linkStyle)
+  const rendu = useDiagram((s) => s.rendu)
   const canvasSize = useDiagram((s) => s.canvasSize)
   /** Schéma verrouillé : lecture seule. Étiquettes verrouillées : elles ne se déplacent plus. */
   const verrouille = useDiagram((s) => s.diagram.locked === true)
@@ -469,6 +571,14 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     // Analyse d'impact : cliquer une liaison la débranche, le temps de la simulation.
     if (panel === 'impact' && isRealLink(link.id)) {
       store.togglePanne('link', link.id)
+      return
+    }
+
+    // Un faisceau se prend d'un bloc : tous ses brins sont sélectionnés, et l'inspecteur
+    // les montre un par un.
+    const brins = regroupes?.brins.get(link.id)
+    if (brins && brins.length > 1) {
+      store.select({ links: brins.map((brin) => brin.id) }, event.shiftKey)
       return
     }
 
@@ -1037,6 +1147,43 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
 
   const style = modeStyle(viewMode)
 
+  /*
+    Ce que les tracés rangés doivent éviter : les bords des cadres affichés, et leurs titres.
+    Un trait qui longe un pointillé se confond avec lui.
+  */
+  const cadresDuTrace = useMemo(
+    () => [
+      ...cadresAEviter('site', sites),
+      ...cadresAEviter('zone', zones),
+      ...cadresAEviter('grappe', clusters, (nom) =>
+        style.annotations && clusterVips.get(nom) ? ` · VIP ${clusterVips.get(nom)}` : '',
+      ),
+      ...cadresAEviter('famille', familles),
+    ],
+    [sites, zones, clusters, familles, style.annotations, clusterVips],
+  )
+
+  /*
+    Style de tracé des liaisons. Le style « classique » laisse tout comme avant ; les autres
+    lisent le plan avant de tracer et réunissent les câbles parallèles en faisceaux.
+  */
+  const recette = recetteDe(rendu)
+  const tracesRanges = recette.range
+  /*
+    Les faisceaux sont un choix de lecture d'ensemble : dès qu'une vue documente chaque port
+    (mode technique, lecture par couche), chaque brin retrouve son trait.
+  */
+  const regroupes = useMemo(
+    () => (recette.faisceaux && !style.endLabels && osi === 'all' ? regrouperBrins(display.links) : null),
+    [recette.faisceaux, style.endLabels, osi, display.links],
+  )
+  /** Ce qu'on dessine : un trait par faisceau, ou toutes les liaisons. */
+  const liens = regroupes ? regroupes.fils : display.links
+  const styleLiens = useMemo(
+    () => (recette.epaisseur === 1 ? style : { ...style, linkWidth: style.linkWidth * recette.epaisseur }),
+    [style, recette.epaisseur],
+  )
+
   /**
    * Analyse d'impact : elle ne s'affiche que lorsque son panneau est ouvert — c'est une
    * lecture du schéma, pas un état permanent, et le calcul a un coût.
@@ -1053,7 +1200,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
    * c'est alors un choix.
    */
   const spreads = useMemo(() => {
-    if (!spreadLinks) return new Map<string, SpreadResult>()
+    // Les tracés rangés répartissent eux-mêmes leurs accroches, en connaissant tout le plan.
+    if (!spreadLinks || tracesRanges) return new Map<string, SpreadResult>()
     const inputs = display.links.flatMap((link) => {
       const from = nodeById.get(link.from)
       const to = nodeById.get(link.to)
@@ -1082,13 +1230,79 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       ]
     })
     return spreadAnchors(inputs)
-  }, [display.links, nodeById, spreadLinks])
+  }, [display.links, nodeById, spreadLinks, tracesRanges])
 
   /**
    * Tracés calculés une fois pour toutes : les liaisons en ont besoin pour se dessiner, et
    * la recherche des croisements pour comparer les lignes brisées entre elles.
    */
-  const geometries = useMemo(() => {
+  const traces = useMemo(() => {
+    const aucune: Jonction[] = []
+    const sansTronc = new Map<string, string>()
+    const sansCouloir: Encombrement[] = []
+    const sansTitre = new Map<string, Rectangle>()
+    if (tracesRanges) {
+      /*
+        Tracé d'ensemble. Ce que l'utilisateur a dessiné à la main — points de passage,
+        accroche posée, forme imposée — garde le tracé liaison par liaison : il passe par où
+        on lui a dit.
+      */
+      const map = new Map<string, LinkGeometry>()
+      const fils: FilATracer[] = []
+      for (const link of liens) {
+        const from = nodeById.get(link.from)
+        const to = nodeById.get(link.to)
+        if (!from || !to) continue
+        if (traceeALaMain(link)) {
+          map.set(
+            link.id,
+            linkGeometry(from, to, {
+              style: 'orthogonal',
+              shape: link.shape,
+              waypoints: link.waypoints,
+              anchorA: link.anchorA,
+              anchorB: link.anchorB,
+              attachA: link.attachA,
+              attachB: link.attachB,
+            }),
+          )
+          continue
+        }
+        const double = (regroupes?.brins.get(link.id)?.length ?? 1) > 1
+        const couleur = linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color
+        const marque = showInterco ? marqueInterconnexion(link, usagesAffiches) ?? '' : ''
+        fils.push({
+          id: link.id,
+          from: link.from,
+          to: link.to,
+          // Deux traits ne partagent un tronc que s'ils se dessinent exactement pareil.
+          aspect: `${link.kind}|${couleur}|${link.redundant || link.dashed ? 'p' : ''}|${double ? '2' : '1'}|${marque}`,
+        })
+      }
+      const resultat = tracerFils(display.nodes, fils, {
+        direction,
+        troncs: recette.troncs,
+        coins: recette.coins,
+        cadres: cadresDuTrace,
+        accroche: (type) => demiAccroche(type, direction),
+      })
+      for (const [id, geometry] of resultat.geometries) map.set(id, geometry)
+      // Chaque brin d'un faisceau répond du tracé de son porteur : projecteur, analyse d'impact.
+      if (regroupes) {
+        for (const [id, porteur] of regroupes.porteur) {
+          const geometry = map.get(porteur)
+          if (geometry && !map.has(id)) map.set(id, geometry)
+        }
+      }
+      return {
+        geometries: map,
+        jonctions: resultat.jonctions,
+        troncs: resultat.troncs,
+        couloirs: resultat.couloirs,
+        titres: resultat.titres,
+      }
+    }
+
     const build = (lanes: Map<string, number>) => {
       const map = new Map<string, LinkGeometry>()
       for (const link of display.links) {
@@ -1116,7 +1330,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     }
 
     const map = build(new Map())
-    if (!spreadLinks) return map
+    if (!spreadLinks) return { geometries: map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre }
 
     /*
      * Après la répartition des accroches, deux liaisons peuvent encore emprunter le même
@@ -1132,13 +1346,29 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       return corridor ? [corridor] : []
     })
     const lanes = assignLanes(corridors, LANE_STEP)
-    return lanes.size > 0 ? build(lanes) : map
-  }, [display.links, nodeById, linkStyle, linkOffsets, spreads, spreadLinks])
+    return { geometries: lanes.size > 0 ? build(lanes) : map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre }
+  }, [display.links, display.nodes, liens, regroupes, nodeById, linkStyle, linkOffsets, spreads, spreadLinks, tracesRanges, recette.troncs, recette.coins, cadresDuTrace, direction, osi, diagram.vlans, showInterco, usagesAffiches])
+  const geometries = traces.geometries
+  const jonctions = traces.jonctions
+  /*
+    Place des titres de cadres avec les tracés rangés : celle que le tracé a trouvée, ou à
+    défaut le début du bord. Vide pour le tracé classique, qui les laisse dans le coin.
+  */
+  const titresPoses = useMemo(() => {
+    const places = new Map<string, Rectangle>()
+    if (!tracesRanges) return places
+    for (const cadre of cadresDuTrace) {
+      if (cadre.cle && cadre.titre) places.set(cadre.cle, traces.titres.get(cadre.cle) ?? cadre.titre)
+    }
+    return places
+  }, [tracesRanges, cadresDuTrace, traces.titres])
 
   const crossings = useMemo(() => {
-    if (!showHops) return new Map<string, Crossing[]>()
+    // Sans tronc commun, deux traits qui se coupent ne peuvent pas se lire comme un
+    // raccordement ; avec, c'est la pastille de jonction qui fait la différence.
+    if (!showHops || !recette.ponts) return new Map<string, Crossing[]>()
     return linkCrossings(
-      display.links.flatMap((link) => {
+      liens.flatMap((link) => {
         const geometry = geometries.get(link.id)
         if (!geometry) return []
         return [
@@ -1151,7 +1381,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         ]
       }),
     )
-  }, [display.links, geometries, showHops])
+  }, [liens, geometries, showHops, recette.ponts])
 
   /*
     Agrégats de liens. On les calcule sur les liaisons affichées : un groupe replié fusionne
@@ -1165,9 +1395,16 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       // l'inspecteur, le dossier et les contrôles de cohérence le voient toujours.
       .filter((agregat) => !agregat.masque)
       .map((agregat) => {
+        // Un agrégat réuni en un seul faisceau n'a rien à encercler : le double trait le dit.
+        const porteurs = new Set(agregat.membres.map((membre) => regroupes?.porteur.get(membre.id) ?? membre.id))
+        if (regroupes && porteurs.size < 2) return null
+        const vus = new Set<string>()
         const membres = agregat.membres
           .map((membre) => {
-            const geometry = geometries.get(membre.id)
+            const porteur = regroupes?.porteur.get(membre.id) ?? membre.id
+            if (vus.has(porteur)) return null
+            vus.add(porteur)
+            const geometry = geometries.get(porteur)
             if (!geometry) return null
             return { points: geometry.points, depuisLaFin: membre.to === agregat.proprietaire }
           })
@@ -1182,7 +1419,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         return ovale ? { agregat, ovale } : null
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
-  }, [display.links, display.nodes, geometries, showLags])
+  }, [display.links, display.nodes, geometries, showLags, regroupes])
 
   /**
    * Étiquettes : leur position est calculée ici, où l'on voit à la fois toutes les liaisons
@@ -1195,19 +1432,59 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     const size = style.labelSize
     const candidates: LabelCandidate[] = []
     const content = new Map<string, { lines: string[]; width: number; height: number; anchor: { x: number; y: number } }>()
+    // Un coin arrondi ou coupé quitte l'angle : l'étiquette ne s'en approche pas.
+    const retraitCoins = recette.coins === 'amples' ? 30 : recette.coins === 'coupes' ? 4 : 9
 
-    for (const link of display.links) {
+    // Chaque mode montre ce qu'on vient y chercher : l'architecture, le débit ; la
+    // documentation, les ports des deux bouts ; la présentation, rien du tout.
+    const milieuDe = (link: NetLink): string => {
+      if (!style.linkLabels) return ''
+      const brins = regroupes?.brins.get(link.id)
+      if (brins && brins.length > 1) return libelleFaisceau(brins, { debits: showSpeeds, agregats: showLags })
+      return (
+        linkLabelFor(link, osi, filtreEtiquettes) ||
+        (style.labelAlways ? [link.label, showSpeeds ? link.speed : undefined].filter(Boolean).join(' · ') : '')
+      )
+    }
+
+    /*
+      Tronc commun : ses branches portent souvent le même texte — « Fibre Channel » six fois de
+      suite, au-dessus de six serveurs serrés. Il s'écrit alors une seule fois, sur la partie
+      que toutes partagent ; une branche dont le texte diffère, ou dont l'étiquette a été
+      déplacée à la main, garde la sienne.
+    */
+    const porteurs = new Map<string, { de: Point; a: Point }[]>()
+    const muets = new Set<string>()
+    if (tracesRanges) {
+      const groupes = new Map<string, NetLink[]>()
+      for (const link of liens) {
+        const tronc = traces.troncs.get(link.id)
+        const texte = tronc === undefined || link.labelOffset ? '' : milieuDe(link)
+        if (!texte || !geometries.has(link.id)) continue
+        const cle = `${tronc}\u0001${texte}`
+        const groupe = groupes.get(cle)
+        if (groupe) groupe.push(link)
+        else groupes.set(cle, [link])
+      }
+      for (const groupe of groupes.values()) {
+        if (groupe.length < 2) continue
+        // Les branches partent toutes du même équipement : on lit chaque tracé depuis lui.
+        const source = [groupe[0].from, groupe[0].to].find((id) => groupe.every((link) => link.from === id || link.to === id))
+        if (source === undefined) continue
+        const chemins = groupe.map((link) => {
+          const points = geometries.get(link.id)?.points ?? []
+          return link.from === source ? points : [...points].reverse()
+        })
+        porteurs.set(groupe[0].id, tronconsCommuns(chemins))
+        for (const link of groupe.slice(1)) muets.add(link.id)
+      }
+    }
+
+    for (const link of liens) {
       const geometry = geometries.get(link.id)
       if (!geometry) continue
 
-      // Chaque mode montre ce qu'on vient y chercher : l'architecture, le débit ; la
-      // documentation, les ports des deux bouts ; la présentation, rien du tout.
-      const middle = style.linkLabels
-        ? linkLabelFor(link, osi, filtreEtiquettes) ||
-          (style.labelAlways
-            ? [link.label, showSpeeds ? link.speed : undefined].filter(Boolean).join(' · ')
-            : '')
-        : ''
+      const middle = muets.has(link.id) ? '' : milieuDe(link)
       // Deux raisons d'écrire aux extrémités : le mode technique, qui documente tout, et une
       // couche OSI choisie explicitement — on y vient pour voir les ports ou les adresses.
       const ends =
@@ -1221,10 +1498,59 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
 
       for (const entry of entries) {
         entry.lines = couperLignes(entry.lines, entry.which === 'mid' ? size : size - 1)
-        const spot =
+        // L'étiquette d'un tronc se tient sur ce que ses branches partagent, si elle y loge.
+        const partage =
           entry.which === 'mid'
-            ? pointAlong(geometry.points, pathLength(geometry.points) / 2, false, 0.5)
-            : pointAlong(geometry.points, 30, entry.which === 'b')
+            ? (porteurs.get(link.id) ?? []).flatMap(({ de, a }) => raccourcir(de, a, 0, retraitCoins))
+            : []
+        const commun = [...partage].sort((p, q) => Math.hypot(q.a.x - q.de.x, q.a.y - q.de.y) - Math.hypot(p.a.x - p.de.x, p.a.y - p.de.y))[0]
+        // Tracés rangés : l'étiquette glisse le long de son propre trait, collée à lui.
+        const troncons =
+          !tracesRanges || entry.which !== 'mid'
+            ? undefined
+            : partage.length > 0
+              ? [...partage, ...tronconsPropres(geometry, retraitCoins)]
+              : tronconsPropres(geometry, retraitCoins)
+        /*
+          Deux voisins reliés d'un trait droit : ce qui se voit du trait va d'une silhouette à
+          l'autre, un peu plus loin que le cadre d'accroche où le tracé s'arrête.
+        */
+        if (troncons && troncons.length === 1 && geometry.points.length === 2 && apparence === 'symboles') {
+          const [{ de, a }] = troncons
+          const plat = Math.abs(de.y - a.y) < 0.5
+          const allonge = (id: string) => {
+            const type = nodeById.get(id)?.kind
+            const figure = type === undefined ? undefined : demiAccroche(type, plat ? 'TB' : 'LR')
+            return figure === undefined ? 0 : Math.max(0, (plat ? boite.w : boite.h) / 2 - figure - 6)
+          }
+          const ux = Math.sign(a.x - de.x)
+          const uy = Math.sign(a.y - de.y)
+          const debut = allonge(link.from)
+          const fin = allonge(link.to)
+          troncons[0] = { de: { x: de.x - ux * debut, y: de.y - uy * debut }, a: { x: a.x + ux * fin, y: a.y + uy * fin } }
+        }
+        /*
+          Un texte plus large que ce trait déborderait sur les équipements. Coupé en deux
+          lignes, il tient entre eux.
+        */
+        if (troncons && troncons.length > 0 && entry.lines.length === 1) {
+          const large = labelSize(entry.lines, size)
+          const longueurs = troncons.map(({ de, a }) => ({ plat: Math.abs(de.y - a.y) < 0.5, longueur: Math.hypot(a.x - de.x, a.y - de.y) }))
+          const tient = longueurs.some((t) => t.longueur >= (t.plat ? large.width : large.height) + 4)
+          const deux = tient ? null : couperEnDeux(entry.lines[0])
+          if (deux && longueurs.some((t) => t.plat && t.longueur >= labelSize(deux, size).width + 4)) entry.lines = deux
+        }
+        const spot =
+          entry.which !== 'mid'
+            ? pointAlong(geometry.points, 30, entry.which === 'b')
+            : commun
+              ? {
+                  x: (commun.de.x + commun.a.x) / 2,
+                  y: (commun.de.y + commun.a.y) / 2,
+                  dx: Math.sign(commun.a.x - commun.de.x),
+                  dy: Math.sign(commun.a.y - commun.de.y),
+                }
+              : (geometry.etiquette ?? pointAlong(geometry.points, pathLength(geometry.points) / 2, false, 0.5))
         const { width, height } = labelSize(entry.lines, entry.which === 'mid' ? size : size - 1)
         // Toutes les étiquettes se posent *à côté* du trait, jamais dessus : le trait reste
         // lisible, et l'étiquette ne se retrouve pas sous une poignée de tracé.
@@ -1240,6 +1566,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
           base,
           manual: entry.manual,
           priority: entry.which === 'mid' ? 1 : 0,
+          troncons,
         })
         content.set(id, { lines: entry.lines, width, height, anchor: { x: spot.x, y: spot.y } })
       }
@@ -1253,10 +1580,18 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     */
     const obstacles: Rect[] = [
       // En symboles, l'obstacle est la silhouette et le nom écrit dessous, pas la carte.
-      ...display.nodes.map((node) =>
-        apparence === 'symboles'
-          ? { x: node.x, y: node.y + 10, width: 122, height: boite.h + 26 }
-          : { x: node.x, y: node.y, width: NODE_W + 4, height: NODE_H + 4 },
+      ...display.nodes.flatMap((node): Rect[] =>
+        apparence !== 'symboles'
+          ? [{ x: node.x, y: node.y, width: NODE_W + 4, height: NODE_H + 4, poids: POIDS_TEXTE }]
+          : tracesRanges
+            ? // Deux obstacles plutôt qu'un : entre deux silhouettes voisines, au-dessus des
+              // noms, il reste la place d'une étiquette — celle de la liaison qui les relie.
+              [
+                { x: node.x, y: node.y - 4, width: largeurFigure(node, boite.w) + 4, height: boite.h + 12, poids: POIDS_TEXTE },
+                blocDuNom(node, boite.h, textesNoeud(node, style, showIp, showVlans)),
+                ...pastilleDeRole(node, boite.w, boite.h),
+              ]
+            : [{ x: node.x, y: node.y + 10, width: 122, height: boite.h + 26, poids: POIDS_TEXTE }],
       ),
       ...ovales.map(({ agregat, ovale }) => ({
         x: ovale.labelX,
@@ -1264,9 +1599,54 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         // Même mesure que la pastille elle-même (AggregateShape) : largeur au caractère.
         width: libelleAgregat(agregat, true).length * 5 + 16,
         height: 18,
+        poids: POIDS_TEXTE,
       })),
     ]
-    const placements = placeLabels(candidates, obstacles)
+    if (tracesRanges) {
+      /*
+        Avec les tracés rangés, une étiquette ne se pose pas non plus sur le trait d'une autre
+        liaison, ni sur le titre d'un cadre : elle glisse le long du sien jusqu'à un endroit
+        dégagé. Son propre trait ne la gêne pas — elle est posée à côté, pas dessus.
+      */
+      for (const place of titresPoses.values()) {
+        obstacles.push({ x: place.x + place.width / 2, y: place.y + place.height / 2, width: place.width + 6, height: place.height + 4, poids: POIDS_TEXTE })
+      }
+      // Les bords des cadres aussi : une étiquette à cheval sur un pointillé se lit mal.
+      for (const cadre of cadresDuTrace) {
+        const milieuX = cadre.x + cadre.width / 2
+        const milieuY = cadre.y + cadre.height / 2
+        obstacles.push(
+          { x: milieuX, y: cadre.y, width: cadre.width, height: 1 },
+          { x: milieuX, y: cadre.y + cadre.height, width: cadre.width, height: 1 },
+          { x: cadre.x, y: milieuY, width: 1, height: cadre.height },
+          { x: cadre.x + cadre.width, y: milieuY, width: 1, height: cadre.height },
+        )
+      }
+      const vus = new Set<LinkGeometry>()
+      for (const link of liens) {
+        const geometry = geometries.get(link.id)
+        if (!geometry || vus.has(geometry)) continue
+        vus.add(geometry)
+        for (let i = 0; i < geometry.points.length - 1; i += 1) {
+          const de = geometry.points[i]
+          const a = geometry.points[i + 1]
+          // Les biais et les courbes sont courts : seuls comptent les tronçons droits.
+          if (Math.abs(de.x - a.x) > 0.5 && Math.abs(de.y - a.y) > 0.5) continue
+          obstacles.push({
+            x: (de.x + a.x) / 2,
+            y: (de.y + a.y) / 2,
+            width: Math.max(1, Math.abs(de.x - a.x)),
+            height: Math.max(1, Math.abs(de.y - a.y)),
+          })
+        }
+      }
+    }
+    /*
+      Les traits des autres liaisons laissent peu d'endroits entièrement libres : plutôt que
+      d'envoyer une étiquette au loin, au bout d'un long fil de rappel, on la garde près de son
+      trait, là où elle gêne le moins.
+    */
+    const placements = placeLabels(candidates, obstacles, 15, tracesRanges ? 3 : undefined)
 
     for (const candidate of candidates) {
       const placement = placements.get(candidate.id)
@@ -1284,6 +1664,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         size: which === 'mid' ? style.labelSize : style.labelSize - 1,
         anchor: info.anchor,
         manual: candidate.manual !== undefined,
+        colle: placement.colle,
+        rappel: placement.ancre,
       })
       byLink.set(linkId, list)
     }
@@ -1301,7 +1683,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     useDiagram.getState().publishLabelPlacements(offsets)
 
     return byLink
-  }, [display.links, display.nodes, geometries, osi, ovales, filtreEtiquettes, showSpeeds, style, apparence, boite.h])
+  }, [liens, regroupes, display.nodes, geometries, osi, ovales, filtreEtiquettes, showSpeeds, showLags, style, apparence, boite.h, boite.w, tracesRanges, traces.troncs, recette.coins, titresPoses, cadresDuTrace, showIp, showVlans, nodeById])
 
   /**
    * Survol d'une liaison. Un court délai évite que l'info-bulle clignote quand on traverse
@@ -1536,8 +1918,26 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   const hopCount = crossingCount(crossings)
   /** Liaisons encore confondues : c'est la mesure de ce qui reste illisible. */
   const overlapCount = useMemo(
-    () => overlappingPairs([...geometries].map(([id, geometry]) => ({ id, points: geometry.points }))).length,
-    [geometries],
+    () =>
+      overlappingPairs(
+        liens.flatMap((link) => {
+          const geometry = geometries.get(link.id)
+          return geometry ? [{ id: link.id, points: geometry.points }] : []
+        }),
+        // Les branches d'un même tronc partagent leur départ exprès : ce n'est pas un défaut.
+      ).filter(([a, b]) => {
+        const tronc = traces.troncs.get(a)
+        return tronc === undefined || tronc !== traces.troncs.get(b)
+      }).length,
+    [liens, geometries, traces.troncs],
+  )
+  /**
+   * Couloirs où les pistes ne tiennent pas à l'aise : deux rangées trop proches pour le
+   * nombre de liaisons qui passent entre elles. « Ranger » les écarte.
+   */
+  const couloirsEtroits = useMemo(
+    () => traces.couloirs.filter((item) => item.etroit).length,
+    [traces.couloirs],
   )
 
   const source = connectFrom ? nodeById.get(connectFrom) : undefined
@@ -1578,7 +1978,59 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   const isRealLinkStable = useHandler(isRealLink)
 
   const scene = useMemo(
-    () => (
+    () => {
+      /*
+        Titre d'un cadre. D'ordinaire il est écrit dans le coin du cadre. Avec les tracés
+        rangés, il est posé sur le bord, à l'endroit libre que le tracé lui a trouvé, et un
+        liseré de la couleur du fond interrompt le pointillé derrière lui.
+      */
+      const titreCadre = (
+        genre: GenreCadre,
+        boite: GroupBox,
+        texte: string,
+        couleur: string,
+        renommer?: 'site' | 'zone' | 'cluster',
+      ) => {
+        const gabarit = GABARITS[genre].titre
+        const place = titresPoses.get(`${genre}:${boite.key}`)
+        const x = place ? place.x : boite.x + gabarit.dx
+        const y = place ? ligneDeBase(place, gabarit.corps) : boite.y + gabarit.dy
+        const designe = renommer === 'site' ? 'ce site' : renommer === 'zone' ? 'cette zone' : 'cette grappe'
+        return (
+          <text
+            key={`titre-${genre}-${boite.key}`}
+            data-couche="groupe"
+            data-renommer={renommer ? `${renommer}:${boite.label}` : undefined}
+            x={x}
+            y={y}
+            fontSize={gabarit.corps}
+            fontWeight={700}
+            fill={couleur}
+            {...(place ? { stroke: FOND_DU_PLAN, strokeWidth: 5, strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {})}
+            pointerEvents={renommer ? 'all' : 'none'}
+            style={renommer ? { cursor: 'text' } : undefined}
+            onPointerDown={renommer ? (event) => event.stopPropagation() : undefined}
+            onDoubleClick={
+              renommer
+                ? (event) => {
+                    event.stopPropagation()
+                    ouvrirEditionStable(renommer, boite.label, boite.label, { x, y: y - gabarit.corps })
+                  }
+                : undefined
+            }
+          >
+            {renommer && <title>{`Double-clic pour renommer ${designe}`}</title>}
+            {texte}
+          </text>
+        )
+      }
+      /*
+        L'adresse virtuelle d'une grappe est une donnée d'exploitation : elle n'a rien à faire
+        sur une vue de présentation.
+      */
+      const complementGrappe = (nom: string) =>
+        style.annotations && clusterVips.get(nom) ? ` · VIP ${clusterVips.get(nom)}` : ''
+      return (
       <>
             {familles.map((famille) => {
               // Les rangées de continuation n'ont pas de libellé : la clé « famille#rangée » le garde.
@@ -1598,19 +2050,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                     strokeWidth={1.6 * style.groupStrength}
                     strokeDasharray="9 6"
                   />
-                  {famille.label && (
-                    <text
-                      data-couche="groupe"
-                      x={famille.x + 16}
-                      y={famille.y + 20}
-                      fontSize={12}
-                      fontWeight={700}
-                      fill={teinte}
-                      pointerEvents="none"
-                    >
-                      {famille.label.toUpperCase()}
-                    </text>
-                  )}
+                  {!tracesRanges && famille.label && titreCadre('famille', famille, texteDuTitre('famille', famille.label), teinte)}
                 </g>
               )
             })}
@@ -1628,27 +2068,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   stroke={style.groupStrength > 1 ? '#94a3b8' : '#cbd5e1'}
                   strokeWidth={1.6 * style.groupStrength}
                 />
-                {site.label && (
-                  <text
-                    data-couche="groupe"
-                    data-renommer={`site:${site.label}`}
-                    x={site.x + 18}
-                    y={site.y + 22}
-                    fontSize={12.5}
-                    fontWeight={700}
-                    fill="#64748b"
-                    pointerEvents="all"
-                    style={{ cursor: 'text' }}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onDoubleClick={(event) => {
-                      event.stopPropagation()
-                      ouvrirEditionStable('site', site.label, site.label, { x: site.x + 18, y: site.y + 10 })
-                    }}
-                  >
-                    <title>Double-clic pour renommer ce site</title>
-                    {`SITE — ${site.label.toUpperCase()}`}
-                  </text>
-                )}
+                {!tracesRanges && site.label && titreCadre('site', site, texteDuTitre('site', site.label), '#64748b', 'site')}
               </g>
             ))}
 
@@ -1666,27 +2086,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   strokeWidth={1.2 * style.groupStrength}
                   strokeDasharray="7 6"
                 />
-                {zone.label && (
-                  <text
-                    data-couche="groupe"
-                    data-renommer={`zone:${zone.label}`}
-                    x={zone.x + 14}
-                    y={zone.y + 17}
-                    fontSize={11}
-                    fontWeight={700}
-                    fill="#64748b"
-                    pointerEvents="all"
-                    style={{ cursor: 'text' }}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onDoubleClick={(event) => {
-                      event.stopPropagation()
-                      ouvrirEditionStable('zone', zone.label, zone.label, { x: zone.x + 14, y: zone.y + 6 })
-                    }}
-                  >
-                    <title>Double-clic pour renommer cette zone</title>
-                    {zone.label.toUpperCase()}
-                  </text>
-                )}
+                {!tracesRanges && zone.label && titreCadre('zone', zone, texteDuTitre('zone', zone.label), '#64748b', 'zone')}
               </g>
             ))}
 
@@ -1711,33 +2111,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   strokeWidth={1.2 * style.groupStrength}
                   strokeDasharray="4 4"
                 />
-                {cluster.label && (
-                  <text
-                    data-couche="groupe"
-                    data-renommer={`cluster:${cluster.label}`}
-                    x={cluster.x + 12}
-                    y={cluster.y + 16}
-                    fontSize={9.5}
-                    fontWeight={700}
-                    fill={teinte}
-                    pointerEvents="all"
-                    style={{ cursor: 'text' }}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onDoubleClick={(event) => {
-                      event.stopPropagation()
-                      ouvrirEditionStable('cluster', cluster.label, cluster.label, { x: cluster.x + 12, y: cluster.y + 6 })
-                    }}
-                  >
-                    <title>Double-clic pour renommer cette grappe</title>
-                    {/* L'adresse virtuelle est une donnée d'exploitation : elle n'a rien à faire
-                        sur une vue de présentation. */}
-                    {`GRAPPE ${cluster.label}${
-                      style.annotations && clusterVips.get(cluster.label)
-                        ? ` · VIP ${clusterVips.get(cluster.label)}`
-                        : ''
-                    }`}
-                  </text>
-                )}
+                {!tracesRanges && cluster.label && titreCadre('grappe', cluster, texteDuTitre('grappe', cluster.label, complementGrappe(cluster.label)), teinte, 'cluster')}
               </g>
               )
             })}
@@ -1871,24 +2245,28 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                 />
               ))}
 
-            {display.links.map((link) => {
+            {liens.map((link) => {
               const geometry = geometries.get(link.id)
               if (!geometry) return null
+              const brins = regroupes?.brins.get(link.id) ?? [link]
+              const estompe = (id: string) => display.dimmed.has(id) || eteints?.links.has(id) === true
               return (
                 <LinkShape
                   key={link.id}
                   link={link}
                   geometry={geometry}
-                  selected={selectedLinks.includes(link.id)}
+                  brins={brins.length}
+                  leger={recette.etiquettesLegeres}
+                  selected={brins.some((brin) => selectedLinks.includes(brin.id))}
                   prolonge={apparence === 'symboles' ? { debut: prolongementVers(nodeById.get(link.from)?.kind), fin: prolongementVers(nodeById.get(link.to)?.kind) } : undefined}
                   labels={labels.get(link.id) ?? []}
                   hops={crossings.get(link.id) ?? []}
                   color={linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color}
                   interco={showInterco ? marqueInterconnexion(link, usagesAffiches) : undefined}
-                  dimmed={display.dimmed.has(link.id) || eteints?.links.has(link.id) === true}
+                  dimmed={brins.every((brin) => estompe(brin.id))}
                   editable={!locked && isRealLinkStable(link.id)}
                   labelsEditable={!locked && !labelsLocked}
-                  style={style}
+                  style={styleLiens}
                   onPointerDown={onLinkPointerDownStable}
                   onHover={onLinkHoverStable}
                   onLabelDown={beginLabelDragStable}
@@ -1900,6 +2278,61 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                 />
               )
             })}
+
+            {/*
+              Pastilles de jonction : là où un tronc se divise. Un croisement n'en porte pas —
+              c'est ce qui les distingue, comme sur un schéma électrique.
+            */}
+            {jonctions.map((jonction, index) => {
+              const link = liens.find((item) => item.id === jonction.fil)
+              if (!link) return null
+              const double = (regroupes?.brins.get(link.id)?.length ?? 1) > 1
+              const largeur = Math.max(1, LINKS[link.kind].width * styleLiens.linkWidth)
+              return (
+                <circle
+                  key={`jonction-${index}`}
+                  data-couche="jonction"
+                  cx={jonction.x}
+                  cy={jonction.y}
+                  r={(double ? largeur * 1.5 : largeur) * 0.5 + 1.7}
+                  fill={linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color}
+                  opacity={display.dimmed.has(link.id) || eteints?.links.has(link.id) === true ? 0.16 : 1}
+                  pointerEvents="none"
+                />
+              )
+            })}
+
+            {/*
+              Titres des cadres, avec les tracés rangés : écrits après les liaisons. Le tracé
+              leur cherche un endroit que rien ne traverse ; s'il n'y en a pas, le titre reste
+              lisible, la liaison passant derrière lui.
+            */}
+            {tracesRanges && (
+              <g data-couche="groupe">
+                {familles.map((famille) =>
+                  famille.label
+                    ? titreCadre('famille', famille, texteDuTitre('famille', famille.label), couleurFamille(famille.label))
+                    : null,
+                )}
+                {sites.map((site) =>
+                  site.label ? titreCadre('site', site, texteDuTitre('site', site.label), '#64748b', 'site') : null,
+                )}
+                {zones.map((zone) =>
+                  zone.label ? titreCadre('zone', zone, texteDuTitre('zone', zone.label), '#64748b', 'zone') : null,
+                )}
+                {clusters.map((cluster) =>
+                  cluster.label
+                    ? titreCadre(
+                        'grappe',
+                        cluster,
+                        texteDuTitre('grappe', cluster.label, complementGrappe(cluster.label)),
+                        couleurGrappe(cluster.label, diagram.clusterColors),
+                        'cluster',
+                      )
+                    : null,
+                )}
+              </g>
+            )}
 
             {source && cursor && (
               <path
@@ -1986,6 +2419,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
             {/* Poignées de tracé : au-dessus des équipements pour rester attrapables. */}
             {display.links.map((link) => {
               if (locked || !selectedLinks.includes(link.id) || !isRealLinkStable(link.id)) return null
+              // Un faisceau se sélectionne d'un bloc : ses brins n'ont pas de tracé à eux.
+              if (regroupes && (regroupes.brins.get(regroupes.porteur.get(link.id) ?? link.id)?.length ?? 1) > 1) return null
               const from = nodeById.get(link.from)
               const to = nodeById.get(link.to)
               if (!from || !to) return null
@@ -1995,6 +2430,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
                   link={link}
                   from={from}
                   to={to}
+                  geometry={tracesRanges ? geometries.get(link.id) : undefined}
                   style={linkStyle}
                   offset={linkOffsets.get(link.id) ?? 0}
                   onWaypointDown={(event, target, index) => beginWaypointDragStable(event, target, index, false)}
@@ -2232,9 +2668,10 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
             )}
 
       </>
-    ),
+      )
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [apparence, bands, bounds, cadresCouches, catalogRevision, clusterVips, clusters, connectFrom, crossings, detail, diagram, direction, display, eteints, familles, flagged, geometries, impact, labels, labelsLocked, linkOffsets, linkStyle, locked, nodeById, osi, ovales, projecteurLiens, rails, realIds, selectedAnnotations, selectedLinks, selectedNodes, showInterco, showIp, showLags, showLegend, showSpeeds, showVlans, sites, source, style, usagesAffiches, zones, beginEndpointDragStable, beginLabelDragStable, beginLagDragStable, beginLayerDragStable, beginWaypointDragStable, onAnnotationHandleDownStable, onAnnotationPointerDownStable, onLinkHoverStable, onLinkPointerDownStable, onNodeHoverStable, onNodePointerDownStable, ouvrirEditionStable, ouvrirEditionAnnotationStable, removeWaypointStable, isRealLinkStable],
+    [titresPoses, apparence, bands, bounds, cadresCouches, catalogRevision, clusterVips, clusters, connectFrom, crossings, detail, diagram, direction, display, eteints, familles, flagged, geometries, jonctions, liens, regroupes, recette, styleLiens, tracesRanges, impact, labels, labelsLocked, linkOffsets, linkStyle, locked, nodeById, osi, ovales, projecteurLiens, rails, realIds, selectedAnnotations, selectedLinks, selectedNodes, showInterco, showIp, showLags, showLegend, showSpeeds, showVlans, sites, source, style, usagesAffiches, zones, beginEndpointDragStable, beginLabelDragStable, beginLagDragStable, beginLayerDragStable, beginWaypointDragStable, onAnnotationHandleDownStable, onAnnotationPointerDownStable, onLinkHoverStable, onLinkPointerDownStable, onNodeHoverStable, onNodePointerDownStable, ouvrirEditionStable, ouvrirEditionAnnotationStable, removeWaypointStable, isRealLinkStable],
   )
 
 
@@ -2484,6 +2921,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         collapsed.length > 0 ||
         hopCount > 0 ||
         overlapCount > 0 ||
+        couloirsEtroits > 0 ||
+        (tracesRanges && liens.length > 0) ||
         agregatsMasques > 0) && (
         <div className="pointer-events-none absolute bottom-4 right-4 rounded-lg bg-white/90 px-3 py-1.5 text-[11px] text-slate-500 shadow-sm ring-1 ring-slate-200">
           {[
@@ -2491,7 +2930,12 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
             display.hiddenNodes > 0 ? `${display.hiddenNodes} équipement(s) masqué(s)` : null,
             agregatsMasques > 0 ? `${agregatsMasques} agrégat(s) sans ovale` : null,
             hopCount > 0 ? `${hopCount} croisement(s) enjambé(s)` : null,
-            overlapCount > 0 ? `${overlapCount} liaison(s) encore superposée(s)` : null,
+            overlapCount > 0
+              ? `${overlapCount} liaison(s) encore superposée(s)`
+              : tracesRanges && liens.length > 0
+                ? 'aucune liaison superposée'
+                : null,
+            couloirsEtroits > 0 ? `${couloirsEtroits} couloir(s) trop étroit(s) — « Ranger » écarte les rangées` : null,
           ]
             .filter(Boolean)
             .join(' · ')}

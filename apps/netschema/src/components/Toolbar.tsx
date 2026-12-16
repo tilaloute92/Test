@@ -6,6 +6,7 @@ import { enregistrerProjet, exporterImage, ouvrirProjet } from './actionsDocumen
 import { USAGES_VLAN, usagesVlans } from '../lib/vlanUsage'
 import { useDiagram } from '../store/useDiagram'
 import { VIEW_MODES } from '../lib/viewModes'
+import { RECETTES, recetteDe, type StyleRendu } from '../lib/rendu'
 import type { DetailLevel, OsiView, UsageVlan, ViewMode, VlanDef } from '../types'
 import { useAudit } from '../store/useAudit'
 
@@ -43,6 +44,7 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
   )
   const viewMode = useDiagram((s) => s.viewMode)
   const apparence = useDiagram((s) => s.apparence)
+  const rendu = useDiagram((s) => s.rendu)
   // Une vue logique est une lecture calculée du document : on n'y dessine pas.
   const locked = useDiagram((s) => s.diagram.locked === true || s.viewMode === 'logique')
   const paletteOpen = useDiagram((s) => s.paletteOpen)
@@ -308,6 +310,21 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
           </button>
         ))}
       </div>
+
+      {/* Style de tracé des liaisons : le même plan, dessiné autrement. Rien ne bouge. */}
+      <select
+        value={rendu}
+        onChange={(event) => store().setRendu(event.target.value as StyleRendu)}
+        aria-label="Style des liaisons"
+        title={`Style des liaisons — ${recetteDe(rendu).resume}`}
+        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[13px] font-medium text-slate-700 outline-none hover:bg-slate-50 focus:border-blue-500"
+      >
+        {RECETTES.map((recette) => (
+          <option key={recette.id} value={recette.id}>
+            Liaisons : {recette.label}
+          </option>
+        ))}
+      </select>
 
       {/*
         Le mode logique se lit de trois façons. Le sélecteur n'apparaît que là : ailleurs, il

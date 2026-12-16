@@ -130,7 +130,7 @@ function lengthsOf(points: Point[]): { lengths: number[]; total: number } {
   return { lengths, total }
 }
 
-function midpointOf(points: Point[]): Point {
+export function midpointOf(points: Point[]): Point {
   const { lengths, total } = lengthsOf(points)
   let remaining = total / 2
   for (let i = 0; i < lengths.length; i += 1) {
@@ -313,6 +313,19 @@ export interface LinkGeometry {
   nodes: Point[]
   /** Points de passage manuels seuls, dans l'ordre. */
   waypoints: Point[]
+  /**
+   * Où poser l'étiquette, quand le milieu du tracé ne convient pas : une branche de tronc
+   * commun partage sa première moitié avec ses voisines, et toutes les étiquettes s'y
+   * empileraient.
+   */
+  etiquette?: {
+    x: number
+    y: number
+    dx: number
+    dy: number
+    /** Le tronçon qui n'appartient qu'à cette liaison : son étiquette s'y tient. */
+    troncon?: [Point, Point]
+  }
 }
 
 export interface RouteOptions {

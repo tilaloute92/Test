@@ -17,6 +17,12 @@ export interface Rect {
   y: number
   width: number
   height: number
+  /**
+   * Ce qu'il en coûte de le recouvrir, faute de mieux. Un trait qui passe derrière une étiquette
+   * se lit encore ; un nom d'équipement, un titre ou une autre étiquette ne se lisent plus :
+   * ceux-là pèsent davantage.
+   */
+  poids?: number
 }
 
 export interface LabelCandidate {
@@ -34,6 +40,12 @@ export interface LabelCandidate {
   manual?: { dx: number; dy: number }
   /** Ordre de priorité : plus petit = placé en premier, donc au plus près de son ancre. */
   priority: number
+  /**
+   * Tronçons droits de son propre trait le long desquels l'étiquette peut se poser. Elle glisse
+   * alors de l'un à l'autre jusqu'à un endroit dégagé, collée à son trait, au lieu de s'en
+   * écarter au bout d'un fil de rappel.
+   */
+  troncons?: { de: Point; a: Point }[]
 }
 
 export interface Placement {
@@ -41,6 +53,10 @@ export interface Placement {
   y: number
   /** Vrai si l'étiquette a dû être écartée de sa position naturelle. */
   moved: boolean
+  /** Vrai si elle est posée contre son trait : aucun fil de rappel n'est nécessaire. */
+  colle?: boolean
+  /** Point de son trait en face duquel elle est posée : un fil de rappel en partirait. */
+  ancre?: Point
 }
 
 const MARGIN = 2
@@ -79,10 +95,124 @@ function overlapArea(a: Rect, b: Rect): number {
   return dx > 0 && dy > 0 ? dx * dy : 0
 }
 
+/** Poids d'un obstacle qu'il ne faut vraiment pas recouvrir : texte, équipement, étiquette. */
+export const POIDS_TEXTE = 6
+
+/** Écart entre une étiquette et le trait qu'elle longe. */
+const ECART_TRAIT = 6
+/** Pas du glissement le long d'un tronçon. */
+const PAS_GLISSE = 8
+
+/**
+ * Pose une étiquette contre l'un des tronçons de son trait, au plus près de son ancre.
+ *
+ * Le long d'un tronçon horizontal elle se met au-dessus ou au-dessous ; le long d'un vertical,
+ * à droite ou à gauche. Le premier endroit où elle ne recouvre rien est le bon. S'il n'y en a
+ * aucun — un faisceau serré, un couloir plein —, elle prend celui où elle gêne le moins : un
+ * trait voisin passe derrière elle, mais jamais un nom ni une autre étiquette si on peut
+ * l'éviter. Rend `null` quand aucun tronçon ne peut la porter.
+ */
+function poserLeLong(candidate: LabelCandidate, placed: Rect[]): Placement | null {
+  const { width, height, anchor } = candidate
+  const essais: { x: number; y: number; cout: number; sur: Point; colle: boolean }[] = []
+  let long: { de: Point; a: Point; longueur: number; horizontal: boolean } | null = null
+  for (const { de, a } of candidate.troncons ?? []) {
+    const horizontal = Math.abs(de.y - a.y) < 0.5
+    if (!horizontal && Math.abs(de.x - a.x) >= 0.5) continue
+    const debut = horizontal ? Math.min(de.x, a.x) : Math.min(de.y, a.y)
+    const longueur = horizontal ? Math.abs(a.x - de.x) : Math.abs(a.y - de.y)
+    if (!long || longueur > long.longueur) long = { de, a, longueur, horizontal }
+    // La place que l'étiquette prend le long du tronçon : elle ne doit pas en dépasser.
+    const encombre = (horizontal ? width : height) + 4
+    if (longueur < encombre) continue
+    const premier = debut + encombre / 2
+    const fin = debut + longueur - encombre / 2
+    const positions: number[] = []
+    for (let t = premier; t < fin; t += PAS_GLISSE) positions.push(t)
+    positions.push(fin)
+    // Et juste en face de l'ancre, si elle est sur ce tronçon : c'est là qu'on l'attend.
+    const enFace = horizontal ? anchor.x : anchor.y
+    if (Math.abs((horizontal ? anchor.y - de.y : anchor.x - de.x)) < 0.5 && enFace > premier && enFace < fin) positions.push(enFace)
+    for (const t of positions) {
+      const sur = horizontal ? { x: t, y: de.y } : { x: de.x, y: t }
+      const distance = Math.hypot(sur.x - anchor.x, sur.y - anchor.y)
+      // Au-dessus d'un trait horizontal, à droite d'un vertical : le côté essayé d'abord.
+      for (const cote of horizontal ? [-1, 1] : [1, -1]) {
+        essais.push({
+          x: horizontal ? t : de.x + cote * (width / 2 + ECART_TRAIT),
+          y: horizontal ? de.y + cote * (height / 2 + ECART_TRAIT) : t,
+          cout: distance + essais.length * 1e-6,
+          sur,
+          colle: true,
+        })
+      }
+    }
+  }
+  if (essais.length === 0) {
+    /*
+      Aucun tronçon n'est assez long pour la porter : deux équipements voisins, un texte plus
+      large que l'espace qui les sépare. Elle se pose alors en face du milieu du plus long, d'un
+      côté ou de l'autre, en s'écartant d'un rang à la fois — droit devant, jamais en biais.
+    */
+    if (!long) return null
+    const sur = { x: (long.de.x + long.a.x) / 2, y: (long.de.y + long.a.y) / 2 }
+    const pas = (long.horizontal ? height : width) + 4
+    for (let rang = 0; rang < 4; rang += 1) {
+      for (const cote of long.horizontal ? [1, -1] : [1, -1]) {
+        const ecart = cote * ((long.horizontal ? height : width) / 2 + ECART_TRAIT + rang * pas)
+        essais.push({
+          x: long.horizontal ? sur.x : sur.x + ecart,
+          y: long.horizontal ? sur.y + ecart : sur.y,
+          cout: rang * 40 + essais.length * 1e-6,
+          sur,
+          colle: rang === 0,
+        })
+      }
+    }
+  }
+  essais.sort((p, q) => p.cout - q.cout)
+
+  let moindre: { essai: (typeof essais)[number]; gene: number } | null = null
+  for (const essai of essais) {
+    const rect = { x: essai.x, y: essai.y, width, height }
+    let gene = 0
+    for (const other of placed) {
+      if (!overlaps(rect, other)) continue
+      const poids = other.poids ?? 1
+      gene += (overlapArea(rect, other) + (poids > 1 ? 30 : 2)) * poids
+    }
+    if (gene === 0) return { x: essai.x, y: essai.y, moved: false, colle: essai.colle, ancre: essai.sur }
+    // À gêne presque égale, rester près de l'ancre.
+    gene += essai.cout * 0.04
+    if (!moindre || gene < moindre.gene) moindre = { essai, gene }
+  }
+  if (!moindre) return null
+  return { x: moindre.essai.x, y: moindre.essai.y, moved: true, colle: moindre.essai.colle, ancre: moindre.essai.sur }
+}
+
+/**
+ * Coupe un texte en deux lignes à peu près égales, à l'espace le plus proche du milieu. Rend
+ * `null` s'il n'y a pas d'espace où couper.
+ */
+export function couperEnDeux(texte: string): [string, string] | null {
+  const milieu = texte.length / 2
+  let coupe = -1
+  for (let i = texte.indexOf(' '); i !== -1; i = texte.indexOf(' ', i + 1)) {
+    if (coupe === -1 || Math.abs(i - milieu) < Math.abs(coupe - milieu)) coupe = i
+  }
+  if (coupe <= 0 || coupe >= texte.length - 1) return null
+  return [texte.slice(0, coupe).trim(), texte.slice(coupe + 1).trim()]
+}
+
 export function placeLabels(
   candidates: LabelCandidate[],
   obstacles: Rect[],
   step = 15,
+  /**
+   * Nombre d'anneaux explorés autour de l'ancre. Au-delà, l'étiquette reste à l'endroit qui
+   * recouvre le moins plutôt que de partir chercher au loin une place tout à fait libre.
+   */
+  portee = 8,
 ): Map<string, Placement> {
   const placed: Rect[] = [...obstacles]
   const result = new Map<string, Placement>()
@@ -104,6 +234,15 @@ export function placeLabels(
       placed.push({ x, y, width: candidate.width, height: candidate.height })
       result.set(candidate.id, { x, y, moved: false })
       continue
+    }
+
+    if (candidate.troncons && candidate.troncons.length > 0) {
+      const pose = poserLeLong(candidate, placed)
+      if (pose) {
+        placed.push({ x: pose.x, y: pose.y, width: candidate.width, height: candidate.height, poids: POIDS_TEXTE })
+        result.set(candidate.id, pose)
+        continue
+      }
     }
 
     // Repère local du trait : « le long » suit la liaison, « en travers » lui est perpendiculaire.
@@ -128,6 +267,7 @@ export function placeLabels(
     // recouvre le moins. Une étiquette un peu à l'étroit vaut mieux qu'une pile illisible.
     let best: { placement: Placement; score: number } | null = null
     for (const attempt of TRIES) {
+      if (Math.max(Math.abs(attempt.across), Math.abs(attempt.along)) > portee) break
       const x =
         candidate.anchor.x +
         candidate.base.dx +
@@ -146,7 +286,7 @@ export function placeLabels(
       }
       // Un peu de préférence pour rester près de l'ancre, à recouvrement égal.
       const score =
-        placed.reduce((total, other) => total + overlapArea(rect, other), 0) +
+        placed.reduce((total, other) => total + overlapArea(rect, other) * (other.poids ?? 1), 0) +
         (Math.abs(attempt.across) + Math.abs(attempt.along)) * 4
       if (!best || score < best.score) best = { placement: { x, y, moved }, score }
     }

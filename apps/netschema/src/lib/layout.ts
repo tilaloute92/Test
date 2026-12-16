@@ -1,4 +1,7 @@
 import { debordBas } from './empreinte'
+import { regrouperBrins, traceeALaMain } from './faisceaux'
+import { tracerFils } from './traces'
+import type { CadreAEviter } from './cadres'
 import { LAYER_LABELS, rankOf } from './catalog'
 import { NODE_H, NODE_W, type Diagram, type LayoutOptions, type NetNode } from '../types'
 
@@ -43,7 +46,7 @@ const trimmed = (value?: string) => value?.trim() ?? ''
  * de l'automatisation — on laisse l'algorithme faire le gros du travail, puis on fige
  * à la main ce qui doit l'être.
  */
-export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] {
+export function autoLayout(diagram: Diagram, options: LayoutOptions, aerer?: Aeration): NetNode[] {
   if (diagram.nodes.length === 0) return diagram.nodes
 
   const { direction, nodeGap, layerGap, groupByZone, groupBySite } = options
@@ -90,21 +93,73 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       : siteOf(node)
   const clusterKey = (node: NetNode) => `${zoneKey(node)}\u0001${trimmed(node.cluster) || `\u0002${node.id}`}`
 
+  /*
+    Passages. Une liaison qui saute une rangée doit bien la traverser quelque part. Dans un plan
+    rangé, on lui réserve sa place dans chaque rangée franchie, comme à un équipement très
+    étroit : l'ordre des rangées en tient compte — les croisements se comptent alors entre
+    rangées voisines, là où ils se produisent vraiment — et l'alignement lui garde un couloir
+    libre, à l'aplomb de l'équipement du bas. Deux branches du réseau qui se coupaient au
+    passage (les serveurs sous les commutateurs d'accès, les postes sous les serveurs) se
+    retrouvent ainsi côte à côte.
+
+    `passages` donne, pour chaque passage, le maillon suivant vers le bas ; `chaine` est le
+    voisinage où chaque saut est remplacé par sa suite de passages.
+  */
+  const passages = new Map<string, string>()
+  const chaine = new Map<string, string[]>()
+  for (const [id, voisins] of adj) chaine.set(id, [...voisins])
+  if (aerer) {
+    const parId = new Map(diagram.nodes.map((node) => [node.id, node]))
+    const vus = new Set<string>()
+    for (const link of diagram.links) {
+      const a = layerOf.get(link.from)
+      const b = layerOf.get(link.to)
+      if (a === undefined || b === undefined || Math.abs(a - b) < 2) continue
+      const [haut, bas] = a < b ? [link.from, link.to] : [link.to, link.from]
+      const cle = `${haut}\u0001${bas}`
+      if (vus.has(cle)) continue
+      vus.add(cle)
+      const dessus = parId.get(haut)!
+      const dessous = parId.get(bas)!
+      // D'un site à l'autre, la liaison passe entre les colonnes : rien à réserver.
+      if (siteOf(dessus) !== siteOf(dessous) || (enColonnes && !siteOf(dessus))) continue
+      const memeZone = groupByZone && trimmed(dessus.zone) !== '' && trimmed(dessus.zone) === trimmed(dessous.zone)
+      chaine.set(haut, chaine.get(haut)!.filter((id) => id !== bas))
+      chaine.set(bas, chaine.get(bas)!.filter((id) => id !== haut))
+      let precedent = haut
+      for (let li = Math.min(a, b) + 1; li < Math.max(a, b); li += 1) {
+        const id = `\u0000passage\u0001${cle}\u0001${li}`
+        layers[li].push({ ...dessous, id, name: '', zone: memeZone ? dessous.zone : undefined, cluster: undefined, pinned: false })
+        layerOf.set(id, li)
+        chaine.set(id, [precedent])
+        chaine.get(precedent)!.push(id)
+        if (passages.has(precedent)) passages.set(precedent, id)
+        passages.set(id, bas)
+        precedent = id
+      }
+      chaine.get(precedent)!.push(bas)
+      chaine.get(bas)!.push(precedent)
+    }
+  }
+  const LARGEUR_PASSAGE = 10
+  const sizeOf = (node: NetNode) => (passages.has(node.id) ? LARGEUR_PASSAGE : size)
+
   /** Espacement entre deux voisins d'une couche, resserré dans une grappe, élargi entre groupes. */
   const gapBetween = (a: NetNode, b: NetNode): number => {
+    if (passages.has(a.id) && passages.has(b.id)) return 4
     if (trimmed(a.cluster) && trimmed(a.cluster) === trimmed(b.cluster)) return Math.max(14, nodeGap * 0.3)
     if (groupBySite && trimmed(a.site) !== trimmed(b.site)) return nodeGap * 2.2
     if (groupByZone && trimmed(a.zone) !== trimmed(b.zone)) return nodeGap * 1.5
     return nodeGap
   }
   const span = (row: NetNode[]) =>
-    row.reduce((acc, node, i) => acc + size + (i === 0 ? 0 : gapBetween(row[i - 1], node)), 0)
+    row.reduce((acc, node, i) => acc + sizeOf(node) + (i === 0 ? 0 : gapBetween(row[i - 1], node)), 0)
   const placeRow = (row: NetNode[], centre: number, out: Map<string, number>) => {
     let offset = centre - span(row) / 2
     row.forEach((node, i) => {
       if (i > 0) offset += gapBetween(row[i - 1], node)
-      out.set(node.id, offset + size / 2)
-      offset += size
+      out.set(node.id, offset + sizeOf(node) / 2)
+      offset += sizeOf(node)
     })
   }
 
@@ -127,10 +182,10 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       const previous = last?.members[last.members.length - 1]
       if (last && previous && trimmed(node.cluster) && trimmed(node.cluster) === trimmed(previous.cluster)) {
         last.offsets.push(last.width + gapBetween(previous, node))
-        last.width += gapBetween(previous, node) + size
+        last.width += gapBetween(previous, node) + sizeOf(node)
         last.members.push(node)
       } else {
-        blocks.push({ members: [node], offsets: [0], width: size, target: 0, weight: 0 })
+        blocks.push({ members: [node], offsets: [0], width: sizeOf(node), target: 0, weight: 0 })
       }
     }
     // Abscisse du bord gauche que chaque bloc occuperait si tous se touchaient.
@@ -145,13 +200,15 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       let total = 0
       let weight = 0
       block.members.forEach((node, k) => {
-        const neighbours = (adj.get(node.id) ?? []).filter(
+        // Un passage ne suit que ce qu'il surplombe : la liaison tombe droit sur son équipement.
+        const suivant = passages.get(node.id)
+        const neighbours = (suivant !== undefined ? [suivant] : (chaine.get(node.id) ?? [])).filter(
           (id) => seen(id) && layerOf.get(id) !== layerOf.get(node.id) && coords.has(id),
         )
-        for (const id of neighbours) total += coords.get(id)! - size / 2 - block.offsets[k]
+        for (const id of neighbours) total += coords.get(id)! - sizeOf(node) / 2 - block.offsets[k]
         weight += neighbours.length
       })
-      const current = (coords.get(block.members[0].id) ?? 0) - size / 2
+      const current = (coords.get(block.members[0].id) ?? 0) - sizeOf(block.members[0]) / 2
       block.weight = weight || 0.001
       block.target = (weight ? total / weight : current) - packed[i]
     })
@@ -170,7 +227,7 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       for (let k = 0; k < pool.count; k += 1) {
         const block = blocks[index]
         const left = pool.total / pool.weight + packed[index]
-        block.members.forEach((node, m) => coords.set(node.id, left + block.offsets[m] + size / 2))
+        block.members.forEach((node, m) => coords.set(node.id, left + block.offsets[m] + sizeOf(node) / 2))
         index += 1
       }
     }
@@ -193,9 +250,13 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
     }
     let min = Infinity
     let max = -Infinity
-    for (const value of coords.values()) {
-      min = Math.min(min, value - size / 2)
-      max = Math.max(max, value + size / 2)
+    for (const row of rows) {
+      for (const node of row) {
+        const value = coords.get(node.id)
+        if (value === undefined) continue
+        min = Math.min(min, value - sizeOf(node) / 2)
+        max = Math.max(max, value + sizeOf(node) / 2)
+      }
     }
     if (coords.size === 0) return { coords, min: 0, max: 0 }
     for (const [id, value] of coords) out.set(id, value)
@@ -286,7 +347,7 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       // Barycentre des voisins du côté de référence, pour ceux qui en ont.
       const base = new Map<string, number>()
       for (const node of layers[li]) {
-        const neighbours = (adj.get(node.id) ?? []).filter((id) => {
+        const neighbours = (chaine.get(node.id) ?? []).filter((id) => {
           const other = layerOf.get(id)
           if (other === undefined) return false
           return reference === 'previous' ? other < li : other > li
@@ -301,7 +362,7 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
       */
       const score = new Map<string, number>()
       for (const node of layers[li]) {
-        const beside = (adj.get(node.id) ?? []).filter((id) => layerOf.get(id) === li && base.has(id))
+        const beside = (chaine.get(node.id) ?? []).filter((id) => layerOf.get(id) === li && base.has(id))
         const lateral = beside.length ? beside.reduce((acc, id) => acc + base.get(id)!, 0) / beside.length : undefined
         const own = base.get(node.id)
         score.set(
@@ -320,6 +381,161 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
     sweep('next')
   }
 
+  /*
+    Le barycentre range chaque équipement près de ses voisins, sans regarder ce que ses
+    liaisons coupent en chemin. Pour un plan rangé, on finit donc par compter : chaque
+    équipement (puis chaque grappe, chaque zone) essaie les places voisines dans sa rangée et
+    garde celle où le plan a le moins de croisements — à égalité, les traits les plus courts.
+    Les regroupements restent entiers, les sites gardent leur ordre.
+  */
+  if (aerer) {
+    interface Trait { haut: string; bas: string; r1: number; r2: number }
+    const paires = new Map<string, Trait>()
+    for (const [de, voisins] of chaine) {
+      for (const vers of voisins) {
+        const a = layerOf.get(de)
+        const b = layerOf.get(vers)
+        if (a === undefined || b === undefined || de === vers) continue
+        const [haut, bas] = a < b || (a === b && de < vers) ? [de, vers] : [vers, de]
+        paires.set(`${haut}\u0001${bas}`, { haut, bas, r1: Math.min(a, b), r2: Math.max(a, b) })
+      }
+    }
+    const liens = [...paires.values()]
+    // Les liaisons qui touchent ou franchissent chaque rangée : seules concernées quand elle bouge.
+    const liensDe = layers.map((_, li) => liens.filter((lien) => lien.r1 <= li && li <= lien.r2))
+
+    /**
+     * Croisements d'un plan dont les liaisons seraient tirées droit, puis longueur des traits.
+     * Avec `rangee`, on ne regarde que ce qui touche cette rangée.
+     */
+    const peser = (positions: Map<string, number>, rangee?: number): [number, number] => {
+      const traits = (rangee === undefined ? liens : liensDe[rangee]).map((lien) => ({
+        haut: lien.haut,
+        bas: lien.bas,
+        r1: lien.r1,
+        x1: positions.get(lien.haut) ?? 0,
+        y1: lien.r1,
+        x2: positions.get(lien.bas) ?? 0,
+        y2: lien.r2,
+      }))
+      let croisements = 0
+      let longueur = 0
+      for (const trait of traits) longueur += Math.abs(trait.x1 - trait.x2)
+      // Une liaison dans la rangée contourne ce qui la sépare de son autre bout.
+      for (const trait of traits) {
+        if (trait.y1 !== trait.y2) continue
+        const de = Math.min(trait.x1, trait.x2)
+        const a = Math.max(trait.x1, trait.x2)
+        for (const node of layers[trait.r1]) {
+          const x = positions.get(node.id) ?? 0
+          if (x > de + 1 && x < a - 1) croisements += 1
+        }
+      }
+      for (let i = 0; i < traits.length; i += 1) {
+        const p = traits[i]
+        const pPlat = p.y1 === p.y2
+        for (let j = i + 1; j < traits.length; j += 1) {
+          const q = traits[j]
+          if (p.haut === q.haut || p.haut === q.bas || p.bas === q.haut || p.bas === q.bas) continue
+          const qPlat = q.y1 === q.y2
+          if (pPlat && qPlat) {
+            if (p.y1 !== q.y1) continue
+            const [p1, p2] = p.x1 < p.x2 ? [p.x1, p.x2] : [p.x2, p.x1]
+            const [q1, q2] = q.x1 < q.x2 ? [q.x1, q.x2] : [q.x2, q.x1]
+            if ((p1 < q1 && q1 < p2 && p2 < q2) || (q1 < p1 && p1 < q2 && q2 < p2)) croisements += 1
+            continue
+          }
+          if (pPlat || qPlat) {
+            const plat = pPlat ? p : q
+            const autre = pPlat ? q : p
+            if (!(autre.y1 < plat.y1 && plat.y1 < autre.y2)) continue
+            const x = autre.x1 + ((autre.x2 - autre.x1) * (plat.y1 - autre.y1)) / (autre.y2 - autre.y1)
+            if (x > Math.min(plat.x1, plat.x2) && x < Math.max(plat.x1, plat.x2)) croisements += 1
+            continue
+          }
+          const debut = Math.max(p.y1, q.y1)
+          const fin = Math.min(p.y2, q.y2)
+          if (debut >= fin) continue
+          const avant =
+            p.x1 + ((p.x2 - p.x1) * (debut - p.y1)) / (p.y2 - p.y1) - (q.x1 + ((q.x2 - q.x1) * (debut - q.y1)) / (q.y2 - q.y1))
+          const apres =
+            p.x1 + ((p.x2 - p.x1) * (fin - p.y1)) / (p.y2 - p.y1) - (q.x1 + ((q.x2 - q.x1) * (fin - q.y1)) / (q.y2 - q.y1))
+          if (avant * apres < -1e-6) croisements += 1
+        }
+      }
+      return [croisements, longueur]
+    }
+    const mieux = (a: [number, number], b: [number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1] - 0.5)
+
+    // Du plus gros au plus fin : zones d'un site, grappes d'une zone, équipements d'une grappe.
+    const niveaux: { cle: (node: NetNode) => string; parent: (node: NetNode) => string }[] = [
+      { cle: zoneKey, parent: (node) => String(siteIndex(node)) },
+      { cle: clusterKey, parent: zoneKey },
+      { cle: (node) => node.id, parent: clusterKey },
+    ]
+    /** Places essayées de part et d'autre : au-delà, le gain ne vaut plus le temps passé. */
+    const PORTEE = 8
+    const glisser = (li: number, niveau: (typeof niveaux)[number]): boolean => {
+      const initial = layers[li]
+      for (const cle of [...new Set(initial.map(niveau.cle))]) {
+        // Suites d'équipements de même clé, dans l'ordre courant.
+        const suites: NetNode[][] = []
+        for (const node of layers[li]) {
+          const derniere = suites[suites.length - 1]
+          if (derniere && niveau.cle(derniere[0]) === niveau.cle(node)) derniere.push(node)
+          else suites.push([node])
+        }
+        const k = suites.findIndex((suite) => niveau.cle(suite[0]) === cle)
+        const parent = niveau.parent(suites[k][0])
+        let debut = k
+        while (debut > 0 && niveau.parent(suites[debut - 1][0]) === parent) debut -= 1
+        let fin = k
+        while (fin + 1 < suites.length && niveau.parent(suites[fin + 1][0]) === parent) fin += 1
+        if (debut === fin) continue
+        const sans = [...suites.slice(0, k), ...suites.slice(k + 1)]
+        let choix = layers[li]
+        const reference = place()
+        let meilleur = peser(reference, li)
+        /*
+          Hors colonnes de sites, toutes les rangées sont centrées sur le même axe : déplacer un
+          équipement ne change que les positions de sa rangée. Inutile de tout replacer.
+        */
+        const premier = layers[li][0]
+        const dernier = layers[li][layers[li].length - 1]
+        const axe = (reference.get(premier.id)! - sizeOf(premier) / 2 + reference.get(dernier.id)! + sizeOf(dernier) / 2) / 2
+        for (let pos = Math.max(debut, k - PORTEE); pos <= Math.min(fin, k + PORTEE); pos += 1) {
+          if (pos === k) continue
+          const essai = [...sans.slice(0, pos), suites[k], ...sans.slice(pos)].flat()
+          let positions: Map<string, number>
+          if (enColonnes) {
+            layers[li] = essai
+            positions = place()
+          } else {
+            positions = new Map(reference)
+            placeRow(essai, axe, positions)
+          }
+          const poids = peser(positions, li)
+          if (mieux(poids, meilleur)) {
+            meilleur = poids
+            choix = essai
+          }
+        }
+        layers[li] = choix
+      }
+      return layers[li] !== initial
+    }
+    const depart = layers.map((layer) => [...layer])
+    const poidsDepart = peser(place(true))
+    for (let passe = 0; passe < 4; passe += 1) {
+      let gagne = false
+      const ordre = layers.map((_, li) => (passe % 2 === 0 ? li : layers.length - 1 - li))
+      for (const li of ordre) for (const niveau of niveaux) gagne = glisser(li, niveau) || gagne
+      if (!gagne) break
+    }
+    // L'alignement final déplace un peu tout le monde : on ne garde ce rangement que s'il y gagne.
+    if (!mieux(peser(place(true)), poidsDepart)) depart.forEach((layer, li) => (layers[li] = layer))
+  }
+
   // L'ordre est arrêté : reste à aligner les rangées les unes sur les autres.
   coords = place(true)
 
@@ -332,11 +548,65 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions): NetNode[] 
     }
   })
 
-  return diagram.nodes.map((node) => {
+  const places = diagram.nodes.map((node) => {
     const next = positions.get(node.id)
     if (!next || node.pinned) return node
     return { ...node, x: Math.round(next.x), y: Math.round(next.y) }
   })
+  return aerer ? ecarterRangees(places, diagram, direction, aerer) : places
+}
+
+/** Ce que le style de tracé demande au placement : de la place pour ses pistes. */
+export interface Aeration {
+  /** Le style réunit en troncs les liaisons d'un même équipement : il lui faut moins de pistes. */
+  troncs: boolean
+  /**
+   * Cadres que le plan dessinera autour de ces équipements. Les liaisons ne longent ni leurs
+   * bords ni leurs titres : il faut donc de la place à côté d'eux.
+   */
+  cadres?: (nodes: NetNode[]) => CadreAEviter[]
+  /** Demi-largeur de la figure d'un type d'équipement, là où les liaisons la touchent. */
+  accroche?: (type: string) => number | undefined
+}
+
+/**
+ * Écarte deux rangées quand les liaisons qui passent entre elles n'y tiennent pas.
+ *
+ * L'écart entre couches est le même partout, et il suffit presque toujours. Entre un cœur de
+ * réseau et douze commutateurs d'accès doublement raccordés, il faut vingt pistes là où cinq
+ * tiennent : sans place, elles se serrent jusqu'à se toucher, ou débordent sur les
+ * équipements. On demande donc au tracé ce qu'il manque à chaque couloir, et l'on décale
+ * d'autant tout ce qui suit. Les positions sur le travers ne bougent pas : le nombre de pistes
+ * non plus.
+ */
+function ecarterRangees(nodes: NetNode[], diagram: Diagram, direction: LayoutOptions['direction'], aerer: Aeration): NetNode[] {
+  const groupes = regrouperBrins(diagram.links.filter((link) => !traceeALaMain(link)))
+  const fils = groupes.fils.map((link) => ({
+    id: link.id,
+    from: link.from,
+    to: link.to,
+    aspect: `${link.kind}|${link.redundant || link.dashed ? 'p' : ''}|${(groupes.brins.get(link.id)?.length ?? 1) > 1 ? '2' : '1'}`,
+  }))
+  /*
+    Les cadres suivent les rangées : un couloir élargi déplace leurs bords, et la place qu'ils
+    laissent aux pistes change un peu. Deux ou trois passes suffisent à s'y retrouver.
+  */
+  let places = nodes
+  for (let passe = 0; passe < 5; passe += 1) {
+    const { couloirs } = tracerFils(places, fils, { direction, troncs: aerer.troncs, cadres: aerer.cadres?.(places), accroche: aerer.accroche })
+    const manques = couloirs
+      // Le premier couloir précède tout le plan, le dernier le suit : rien à écarter.
+      .filter((item, index) => index > 0 && Number.isFinite(item.depuis) && item.manque > 0)
+    if (manques.length === 0) break
+    places = places.map((node) => {
+      if (node.pinned) return node
+      const position = direction === 'TB' ? node.y : node.x
+      const decalage = manques.reduce((total, item) => (position >= item.depuis - 0.5 ? total + item.manque : total), 0)
+      if (decalage === 0) return node
+      return direction === 'TB' ? { ...node, y: node.y + decalage } : { ...node, x: node.x + decalage }
+    })
+  }
+  return places
 }
 
 export interface LayerBand {

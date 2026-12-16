@@ -19,6 +19,10 @@ export interface PlacedLabel {
   anchor: Point
   /** Déplacée à la main. */
   manual: boolean
+  /** Posée contre son trait : pas de fil de rappel. */
+  colle?: boolean
+  /** D'où part le fil de rappel, quand ce n'est pas de l'ancre. */
+  rappel?: Point
 }
 
 interface Props {
@@ -51,6 +55,13 @@ interface Props {
   prolonge?: { debut: Prolongement; fin: Prolongement }
   /** Étiquettes déplaçables : faux si elles sont verrouillées ou le schéma en lecture seule. */
   labelsEditable?: boolean
+  /**
+   * Nombre de câbles que ce trait représente. Au-delà d'un, c'est un faisceau : il se dessine
+   * d'un double trait, comme deux brins qui courent ensemble.
+   */
+  brins?: number
+  /** Étiquettes sans cadre : le texte sur un fond clair, pour ne pas ajouter de traits au plan. */
+  leger?: boolean
   style: ModeStyle
   onPointerDown: (event: React.PointerEvent<SVGPathElement>, link: NetLink, geometry: LinkGeometry) => void
   /** Survol du trait : c'est lui qui déclenche l'info-bulle. */
@@ -93,6 +104,8 @@ export function LinkShape({
   editable,
   labelsEditable,
   prolonge,
+  brins = 1,
+  leger = false,
   style,
   onPointerDown,
   onHover,
@@ -100,10 +113,21 @@ export function LinkShape({
   onLabelReset,
 }: Props) {
   const meta = LINKS[link.kind]
-  const width = Math.max(1, meta.width * style.linkWidth)
+  const brin = Math.max(1, meta.width * style.linkWidth)
+  const double = brins > 1
+  /*
+    Faisceau : un trait large, évidé en son milieu. Les deux bords sont les deux brins, et le
+    dessin suit n'importe quel tracé — angle droit, courbe ou droite — sans avoir à calculer
+    deux chemins parallèles.
+  */
+  const ame = Math.max(1.4, brin * 0.8)
+  const width = double ? Math.max(1.1, brin * 0.85) * 2 + ame : brin
+  const couleurTrait = interco === 'totale' ? COULEUR_INTERCONNEXION : color
+  const pointille = link.redundant || link.dashed ? '8 6' : meta.dash
   const { points } = geometry
   // Le tracé n'est reconstruit que s'il y a des ponts à poser : sinon celui du calcul suffit.
   const d = hops.length > 0 ? pathFrom(points, geometry.shape, hops) : geometry.d
+  const bouts = prolonge ? raccords(points, prolonge.debut, prolonge.fin) : ''
 
   return (
     <g data-liaison={link.id} opacity={dimmed ? 0.16 : 1}>
@@ -113,19 +137,24 @@ export function LinkShape({
       <path
         d={d}
         fill="none"
-        stroke={interco === 'totale' ? COULEUR_INTERCONNEXION : color}
+        stroke={couleurTrait}
         strokeWidth={width}
-        strokeDasharray={link.redundant || link.dashed ? '8 6' : meta.dash}
-        strokeLinecap="round"
+        strokeDasharray={pointille}
+        strokeLinecap={double ? 'butt' : 'round'}
         strokeLinejoin="round"
       />
-      {prolonge && (
+      {bouts && (
+        <path d={bouts} fill="none" stroke={couleurTrait} strokeWidth={width} strokeLinecap={double ? 'butt' : 'round'} />
+      )}
+      {double && (
         <path
-          d={raccords(points, prolonge.debut, prolonge.fin)}
+          data-couche="ame"
+          d={`${d} ${bouts}`}
           fill="none"
-          stroke={interco === 'totale' ? COULEUR_INTERCONNEXION : color}
-          strokeWidth={width}
-          strokeLinecap="round"
+          stroke="#ffffff"
+          strokeWidth={ame}
+          strokeLinecap="butt"
+          strokeLinejoin="round"
         />
       )}
       {/*
@@ -158,15 +187,16 @@ export function LinkShape({
       />
 
       {labels.map((label) => {
-        const distance = Math.hypot(label.x - label.anchor.x, label.y - label.anchor.y)
+        const origine = label.rappel ?? label.anchor
+        const distance = Math.hypot(label.x - origine.x, label.y - origine.y)
         const lineHeight = label.size + 2.5
         return (
           <g key={label.which} data-couche={label.which === 'mid' ? 'etiquette' : 'bout'}>
             {/* Trait de rappel : une étiquette écartée dit encore à quelle liaison elle est. */}
-            {distance > label.height / 2 + 14 && (
+            {!label.colle && distance > label.height / 2 + 14 && (
               <line
-                x1={label.anchor.x}
-                y1={label.anchor.y}
+                x1={origine.x}
+                y1={origine.y}
                 x2={label.x}
                 y2={label.y}
                 stroke={color}
@@ -207,8 +237,8 @@ export function LinkShape({
                 fill="#ffffff"
                 stroke={color}
                 strokeWidth={label.manual ? 1.1 : 0.8}
-                strokeOpacity={label.manual ? 0.9 : 0.55}
-                opacity={0.95}
+                strokeOpacity={label.manual ? 0.9 : leger ? 0 : 0.55}
+                opacity={leger ? 0.9 : 0.95}
               />
               {label.lines.map((line, index) => (
                 <text

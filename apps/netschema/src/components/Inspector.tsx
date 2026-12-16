@@ -22,6 +22,7 @@ import {
 } from '../lib/aggregates'
 import { collapsibleGroups } from '../lib/derive'
 import { modeDefinition, VIEW_MODES } from '../lib/viewModes'
+import { RECETTES, recetteDe, type StyleRendu } from '../lib/rendu'
 import { allDevices, LAYER_LABELS, LINKS, ROLES, rankOf } from '../lib/catalog'
 import { CLIGNOTEMENT_MAX, CLIGNOTEMENT_MIN, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
@@ -1324,6 +1325,8 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
   const setLayout = useDiagram((s) => s.setLayout)
   const applyAutoLayout = useDiagram((s) => s.applyAutoLayout)
   const linkStyle = useDiagram((s) => s.linkStyle)
+  const rendu = useDiagram((s) => s.rendu)
+  const setRendu = useDiagram((s) => s.setRendu)
   const setDisplay = useDiagram((s) => s.setDisplay)
   const showGrid = useDiagram((s) => s.showGrid)
   const snap = useDiagram((s) => s.snap)
@@ -1419,6 +1422,20 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
         />
         <Btn variant="primary" onClick={applyAutoLayout}>Appliquer le placement auto</Btn>
 
+        {/*
+          Style des liaisons : le parti pris de dessin du plan entier. Le réglage « Tracé »
+          qui suit ne vaut que pour le style classique, liaison par liaison.
+        */}
+        <Field label="Style des liaisons">
+          <Select
+            value={rendu}
+            onChange={(value) => setRendu(value as StyleRendu)}
+            options={RECETTES.map((recette) => ({ value: recette.id, label: recette.label }))}
+          />
+        </Field>
+        <p className="-mt-1 text-[11.5px] leading-snug text-slate-500">
+          {recetteDe(rendu).resume} {recetteDe(rendu).usage}
+        </p>
         <Field label="Tracé des liaisons">
           <Select
             value={linkStyle}
