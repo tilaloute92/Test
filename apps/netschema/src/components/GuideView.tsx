@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Btn } from './ui'
+import { RENDU_PAR_DEFAUT, STYLES_AU_MENU } from '../lib/rendu'
 import { VOICE_EXAMPLE_GROUPS } from '../lib/voice'
 import { APP_VERSION } from '../lib/version'
 import { useDiagram } from '../store/useDiagram'
@@ -1185,6 +1186,80 @@ deux onduleurs`}</pre>
       ),
     },
     {
+      id: 'styles',
+      title: 'Styles de liaisons',
+      keywords:
+        'style styles liaisons liens traits trace couloirs courbes metro peigne rameaux classique defaut superposition superposees confondues chevauchement lisibilite brouillon angles droits tronc faisceau double trait piste rangee manuel main',
+      body: (
+        <>
+          <P>
+            Sur un schéma redondé, ce sont les liaisons qui décident si le plan se lit. Six
+            styles les dessinent de six façons ; le plan s'ouvre en <b>Couloirs</b>. Changer de
+            style ne déplace aucun équipement : seuls les traits sont redessinés.
+          </P>
+          <List
+            items={STYLES_AU_MENU.map((recette) => (
+              <>
+                <b>{recette.label}</b>
+                {recette.id === RENDU_PAR_DEFAUT ? <i> (par défaut)</i> : null} — {recette.resume}{' '}
+                {recette.usage}
+              </>
+            ))}
+          />
+          <P>
+            Le choix se fait dans la barre d'outils (« Liaisons : … »), dans{' '}
+            <i>Mise en page → Style des liaisons</i>, ou à la voix : « style peigne », « passe au
+            style métro », « liaisons en rameaux », « style classique ». Il est retenu sur ce
+            poste et ne voyage pas dans le fichier du schéma : un poste qui avait déjà choisi un
+            style garde le sien.
+          </P>
+          <P>Tous les styles sauf Classique lisent le plan entier avant de tracer :</P>
+          <List
+            items={[
+              <>
+                <b>Aucune liaison n'en recouvre une autre</b>, et aucune ne passe sur un
+                équipement — sur un schéma rangé par le placement automatique comme sur un
+                schéma <b>posé à la main</b>. Le compteur en bas du plan l'écrit : « aucune
+                liaison superposée ».
+              </>,
+              <>
+                <b>Le plan suit la main</b> : pendant qu'on déplace un équipement, seules ses
+                liaisons sont retracées ; au lâcher, le plan entier est repris.
+              </>,
+              <>
+                <b>Ce que vous avez tracé est respecté</b> : point de passage, accroche posée,
+                côté choisi — la liaison passe par où vous l'avez dit, et les autres s'écartent
+                autour d'elle.
+              </>,
+              <>
+                <b>Une liaison mise en « Droite »</b> reste une ligne droite, du centre d'un
+                symbole au centre de l'autre ; elle peut donc couper d'autres traits. Le bouton{' '}
+                <i>Tracé auto</i> la rend au style.
+              </>,
+              <>
+                <b>Câbles parallèles réunis</b> : deux câbles entre les deux mêmes équipements
+                se dessinent d'un seul trait double. Débits et ovales d'agrégat sont masqués au
+                choix du style ; les cases <i>Afficher les débits</i> et{' '}
+                <i>Encercler les agrégats</i> les remettent.
+              </>,
+              <>
+                <b>Quand la place manque</b>, le compteur le dit : « couloir(s) trop étroit(s) »
+                — deux rangées sont trop proches pour les liaisons qui passent entre elles,{' '}
+                <i>Ranger</i> les écarte ; « liaison(s) sur un équipement » — des équipements se
+                chevauchent, écartez-les.
+              </>,
+            ]}
+          />
+          <Note>
+            Le style <b>Classique</b> garde ses trois réglages de <i>Mise en page</i> —{' '}
+            <i>Tracé des liaisons</i>, <i>Écarter les liaisons superposées</i>,{' '}
+            <i>Enjamber les croisements</i>. Ils n'apparaissent pas dans les autres styles, où
+            ils n'auraient rien à régler.
+          </Note>
+        </>
+      ),
+    },
+    {
       id: 'liaisons',
       title: 'Liaisons, tracés et couches OSI',
       keywords: 'liaisons liens cable fibre trunk vlan lacp agregat osi couche niveau 2 3 routage trace point de passage ancrage accroche brancher rebrancher extremite courbe orthogonal croisement pont saut port stp spanning tree superposition chevauchement confondues couloir ecarter lisibilite etiquette libelle deplacer debit texte',
@@ -1234,14 +1309,15 @@ deux onduleurs`}</pre>
                 quand la liaison doit contourner un bloc.
               </>,
               <>
-                <b>Jamais deux liaisons confondues</b> : les liaisons qui quittent un
-                équipement par le même côté sont réparties le long de l'arête, dans l'ordre de
-                leurs destinations, et celles qui emprunteraient le même couloir sont rangées
-                dans des couloirs voisins — comme des câbles dans un chemin de câbles. Sur le
-                schéma d'exemple, on passe de 79 couples de liaisons superposées à 6. Un tracé
+                <b>Jamais deux liaisons confondues</b> : c'est le travail du style des
+                liaisons — voir la rubrique <i>Styles de liaisons</i>. En style{' '}
+                <i>Classique</i>, les liaisons qui quittent un équipement par le même côté sont
+                réparties le long de l'arête, dans l'ordre de leurs destinations, et celles qui
+                emprunteraient le même couloir sont rangées dans des couloirs voisins — comme
+                des câbles dans un chemin de câbles : sur le schéma d'exemple, on passe de 79
+                couples de liaisons superposées à 6, et à aucun dans les autres styles. Un tracé
                 que vous avez dessiné (point de passage, accroche libre) n'est jamais déplacé :
-                superposer deux liaisons reste possible, mais c'est alors votre décision. La
-                case <i>Écarter les liaisons superposées</i> (Mise en page) coupe le mécanisme.
+                superposer deux liaisons reste possible, mais c'est alors votre décision.
               </>,
               <>
                 <b>Tout le détail au survol</b> : passez la souris sur une liaison, une
@@ -1277,11 +1353,12 @@ deux onduleurs`}</pre>
                 suit le mode de visualisation.
               </>,
               <>
-                <b>Croisements visibles</b> : quand deux liaisons se coupent sans se
-                raccorder, celle du dessus enjambe l'autre par un petit pont — comme sur un
-                schéma électrique. Le compteur en bas à droite du plan indique combien il y en
-                a : c'est un bon indicateur de lisibilité. Se coupe dans <i>Mise en page</i> ou
-                à la voix (« masque les croisements »).
+                <b>Croisements visibles</b> : en style <i>Classique</i>, quand deux liaisons
+                se coupent sans se raccorder, celle du dessus enjambe l'autre par un petit pont
+                — comme sur un schéma électrique. Le compteur en bas à droite du plan indique
+                combien il y en a : c'est un bon indicateur de lisibilité. Se coupe dans{' '}
+                <i>Mise en page</i> ou à la voix (« masque les croisements »). Les autres styles
+                n'en dessinent pas : deux liaisons n'y partagent jamais un tronçon.
               </>,
               <>
                 <b>Vues OSI</b> : <i>Couche 2</i> met en avant le domaine de diffusion et les

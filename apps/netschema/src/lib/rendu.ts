@@ -115,7 +115,21 @@ export const RECETTES: Recette[] = [
   },
 ]
 
-export const RENDU_PAR_DEFAUT: StyleRendu = 'classique'
+/**
+ * Le style d'une installation neuve, tant que l'utilisateur n'a rien choisi : « Couloirs ».
+ * Un trait par liaison, à angles droits, et la promesse qu'aucune n'en recouvre une autre.
+ */
+export const RENDU_PAR_DEFAUT: StyleRendu = 'couloirs'
+
+/**
+ * L'ordre des menus : le style par défaut en tête, le tracé d'origine en dernier. `RECETTES`
+ * garde le sien, dont dépend le repli de `recetteDe`.
+ */
+export const STYLES_AU_MENU: Recette[] = [
+  ...RECETTES.filter((recette) => recette.id === RENDU_PAR_DEFAUT),
+  ...RECETTES.filter((recette) => recette.range && recette.id !== RENDU_PAR_DEFAUT),
+  ...RECETTES.filter((recette) => !recette.range),
+]
 
 export function lireRendu(valeur: string | null | undefined): StyleRendu | null {
   return RECETTES.some((recette) => recette.id === valeur) ? (valeur as StyleRendu) : null

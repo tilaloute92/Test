@@ -11,6 +11,7 @@ import type {
   ViewMode,
   ZOrder,
 } from '../types'
+import type { StyleRendu } from './rendu'
 
 /**
  * Socle de la commande vocale : les intentions, et les quelques outils que toutes les
@@ -162,6 +163,8 @@ export type VoiceIntent =
   | { type: 'expand' }
   | { type: 'direction'; direction: LayoutDirection }
   | { type: 'linkStyle'; style: LinkStyle }
+  // Le style des liaisons du plan entier (« Couloirs », « Peigne »…) : un réglage du poste.
+  | { type: 'rendu'; style: StyleRendu }
   | { type: 'route'; shape: LinkShape }
   | { type: 'toggle'; key: ToggleKey; value: boolean }
   // Déductions : l'application sait lire le schéma pour en tirer ce qu'on y a mis sans le

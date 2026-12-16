@@ -15,6 +15,7 @@ import {
 import { decouperCommandes, nettoyerPhrase, resoudrePronoms } from './voiceGrammar'
 import { detecterConstruction, eclaterAjouts, formaterNomEpele, REGLES_DE_REPLI, REGLES_PARLEES } from './voiceParle'
 import type { AssetStatus, HaRole, LinkShape, OsiView, ViewMode, ZOrder } from '../types'
+import type { StyleRendu } from './rendu'
 
 // Les intentions et les outils partagés vivent dans le socle ; on les réexporte pour que
 // rien de ce qui importait `voice` n'ait à changer.
@@ -304,6 +305,19 @@ function vue(t: string, noms: string): boolean {
  * Règles d'interprétation, dans l'ordre : les tournures les plus spécifiques d'abord,
  * pour qu'« ajoute FW-01 à la grappe FW-HA » ne soit pas lu comme « ajoute un équipement ».
  */
+/**
+ * Les styles de liaisons, tels qu'on les dit. On compare le début du mot : la reconnaissance
+ * rend aussi bien « couloir » que « couloirs », « rameau » que « rameaux ».
+ */
+const STYLES_DITS: [string, StyleRendu][] = [
+  ['couloir', 'couloirs'],
+  ['courbe', 'courbes'],
+  ['metro', 'metro'],
+  ['peigne', 'peigne'],
+  ['rameau', 'rameaux'],
+  ['classique', 'classique'],
+]
+
 const RULES: Rule[] = [
   // La langue parlée d'abord : ses tournures sont plus précises que celles qui suivent, et
   // plusieurs d'entre elles tombaient auparavant dans une règle voisine qui faisait autre chose.
@@ -913,6 +927,19 @@ const RULES: Rule[] = [
     /(ajuste|ajuster|recentre|recentrer|vue d'ensemble|cadre le schema|tout voir)/.test(t) ? { type: 'fit' } : null,
   (t) => (/(de gauche a droite|horizontal|a l'horizontale)/.test(t) ? { type: 'direction', direction: 'LR' } : null),
   (t) => (/(de haut en bas|vertical|a la verticale)/.test(t) ? { type: 'direction', direction: 'TB' } : null),
+  // « style … » choisit le parti pris de dessin du plan entier. Le mot « style » (ou
+  // « liaisons en … ») est exigé : « tracé courbe » reste la forme d'une seule liaison, et
+  // « liaisons droites » le réglage du style classique.
+  (t) => {
+    const match =
+      t.match(
+        /\bstyle (?:(?:des?|du|les?) )?(?:(?:liaisons?|traces?|traits?|cables?|liens?) )?(?:(?:en|au|aux|a|de|du|des|le|les) )?(couloirs?|courbes?|metros?|peignes?|rameaux?|classiques?)$/,
+      ) ?? t.match(/^(?:(?:mets?|passe|trace|dessine|range) )?(?:les |des )?liaisons? en (couloirs?|peignes?|metros?|rameaux?)$/)
+    if (!match) return null
+    const dit = match[1]
+    const style = STYLES_DITS.find(([debut]) => dit.startsWith(debut))?.[1]
+    return style ? { type: 'rendu', style } : null
+  },
   // « tracé … » vise la liaison sélectionnée ; « liaisons … » vise tout le schéma.
   (t) => {
     const match = t.match(/^(?:trace|tracer|le trace)\s+(courbe|droit|direct|orthogonal|automatique)$/)
@@ -1382,6 +1409,8 @@ export const VOICE_EXAMPLE_GROUPS: { title: string; examples: string[] }[] = [
       'Replie la zone Datacenter',
       'Déplie tout',
       'De gauche à droite',
+      'Style couloirs',
+      'Style peigne',
       'Tracé courbe',
       'Réinitialise le tracé',
       'Accroches automatiques',

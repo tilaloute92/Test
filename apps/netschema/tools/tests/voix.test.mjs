@@ -643,6 +643,70 @@ describe('langue parlée', () => {
   })
 })
 
+describe('le style des liaisons', () => {
+  beforeEach(() => {
+    reseau()
+    magasin().setRendu('couloirs')
+  })
+
+  it('s’ouvre en « Couloirs » tant que rien n’a été choisi', async () => {
+    const { RENDU_PAR_DEFAUT } = await import('../../src/lib/rendu.ts')
+    assert.equal(RENDU_PAR_DEFAUT, 'couloirs')
+  })
+
+  it('se choisit par son nom', () => {
+    for (const [phrase, style] of [
+      ['style peigne', 'peigne'],
+      ['passe au style métro', 'metro'],
+      ['mets les liaisons en rameaux', 'rameaux'],
+      ['style des liaisons courbes', 'courbes'],
+      ['style classique', 'classique'],
+      ['Style couloir', 'couloirs'],
+    ]) {
+      const reponse = ok(phrase)
+      assert.equal(magasin().rendu, style, phrase)
+      assert.match(reponse.message, /Style des liaisons/)
+    }
+  })
+
+  it('dit quand le style demandé est déjà en place', () => {
+    const reponse = ok('style couloirs')
+    assert.equal(magasin().rendu, 'couloirs')
+    assert.match(reponse.message, /déjà/)
+  })
+
+  it('ne touche pas au schéma : c’est un réglage du poste', () => {
+    const avant = JSON.stringify(schema())
+    ok('style peigne')
+    assert.equal(JSON.stringify(schema()), avant)
+  })
+
+  it('reste permis sur un schéma verrouillé', () => {
+    magasin().setLocked(true)
+    const reponse = dire('style métro')
+    magasin().setLocked(false)
+    assert.ok(reponse.ok, reponse.message)
+    assert.equal(magasin().rendu, 'metro')
+  })
+
+  it('laisse leur sens aux commandes voisines', () => {
+    ok('relie SW-CORE-01 à FW-01 en fibre')
+    magasin().select({ links: [lien('SW-CORE-01', 'FW-01').id] })
+    ok('tracé courbe')
+    assert.equal(lien('SW-CORE-01', 'FW-01').shape, 'curved')
+    assert.equal(magasin().rendu, 'couloirs')
+  })
+
+  it('« liaisons droites » prévient qu’un style rangé trace lui-même', () => {
+    const reponse = ok('liaisons droites')
+    assert.equal(magasin().linkStyle, 'straight')
+    assert.match(reponse.message, /Classique/)
+    assert.match(reponse.message, /Couloirs/)
+    ok('style classique')
+    assert.equal(ok('liaisons orthogonales').message, 'Liaisons orthogonales.')
+  })
+})
+
 describe('ce que la voix n’atteignait pas', () => {
   beforeEach(reseau)
 

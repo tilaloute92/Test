@@ -478,7 +478,7 @@ reconnues, réparties en six familles :
 | **Liaisons** | « Relie SW-CORE-01 à FW-01 en fibre », « **Liaison entre SW-CORE-01 et SW-DIST-BATA en fibre 10 Gb/s** » (créée si elle n'existe pas), « Liaison entre A et B en trunk VLAN 10,20 », « Supprime la liaison entre SW-CORE-01 et FW-01 », « Tracé courbe », « Réinitialise le tracé » |
 | **Renseigner** | « Renomme SW-CORE-01 en SW-CORE-A », « Mets l'IP 10.10.0.11 sur SW-CORE-A », « La zone de FW-01 est DMZ », « **Change le type de SRV-APP-01 en nœud hyperviseur** », « **Mets le modèle PowerEdge R760 sur ESXi-01** », « FW-02 est passif », « Marque ESXi-03 en maintenance », « Crée le VLAN 60 nom Vidéo sous-réseau 10.10.60.0/24 », « Fige la position de FW-01 » |
 | **En lot** | « **Sélectionne tous les postes de travail** », « **Mets tous les postes de travail dans la zone Bâtiment A** », « Marque toutes les bornes Wi-Fi en maintenance », « Supprime tous les téléphones IP » |
-| **Déplacer et lire** | « Déplace FW-01 vers la droite de 200 », « Placement automatique », « Vue couche 2 », « Synthèse », « Replie la zone Datacenter », « Déplie tout », « De gauche à droite », « Masque la grille », « Va à SAN Siège », « Zoom arrière » |
+| **Déplacer et lire** | « Déplace FW-01 vers la droite de 200 », « Placement automatique », « Vue couche 2 », « Synthèse », « Replie la zone Datacenter », « Déplie tout », « De gauche à droite », « **Style couloirs** », « Style peigne », « Masque la grille », « Va à SAN Siège », « Zoom arrière » |
 | **Parc et baies** | « Ouvre l'inventaire », « Montre les baies », « Implante SW-DIST-BATA dans la baie A1 », « Retire PDU B de la baie », « Mets la hauteur 2 sur ESXi-01 » |
 | **Questions** | « Combien d'équipements ? », « Combien de pare-feu ? », « Quel est le score de haute disponibilité ? », « Y a-t-il des points de défaillance ? », « Quelle est la consommation ? », « Combien de U libres dans la baie A1 ? » |
 | **Projet** | « Exporte en PNG », « Enregistre le projet », « Charge l'exemple », « Titre : Architecture agence », « Annule », « Rétablis » |
@@ -869,11 +869,65 @@ explicitement la couche 3, alors qu'une liaison Ethernet, fibre ou trunk est dé
 routage, VRF, ou deux extrémités qui routent toutes les deux — et le filtre `L3 — réseau` de
 la liste des couches, qui reste applicable au document lui-même, en profite aussi.
 
+## Styles de liaisons
+
+Un schéma redondé est fait de liaisons bien plus que d'équipements : c'est leur dessin qui
+décide si le plan se lit. NetSchema propose **six styles** — six partis pris complets, pas six
+cases de plus à cocher. Le plan s'ouvre en **Couloirs**.
+
+| Style | Ce qu'il dessine | À quoi il convient |
+| --- | --- | --- |
+| **Couloirs** *(par défaut)* | Angles droits. Chaque liaison garde son trait et sa piste entre deux rangées : aucune ne se confond avec une autre. | Quand chaque liaison doit pouvoir se suivre du doigt. |
+| **Courbes** | Les mêmes pistes que « Couloirs », prises en virages amples : le plan paraît plus souple. | Présentations, schémas de taille moyenne. |
+| **Métro** | Les mêmes pistes, coins coupés à 45° : le dessin d'un plan de métro. | Affiches et plans muraux. |
+| **Peigne** | Angles droits. Les liaisons d'un équipement partent en un seul tronc, qui se divise au-dessus de chaque destinataire. | Schémas hiérarchiques et redondés : le plus économe en traits. |
+| **Rameaux** | Les troncs communs du « Peigne », en virages amples : chaque équipement se ramifie vers les siens. | Vues d'ensemble et présentations de schémas redondés. |
+| **Classique** | Le tracé d'origine : un coude à mi-chemin, une étiquette par câble, un ovale par agrégat. | Documentation câble par câble. |
+
+Le choix se fait dans la barre d'outils (« Liaisons : … »), dans *Mise en page → Style des
+liaisons*, ou à la voix : « style peigne », « passe au style métro », « liaisons en rameaux »,
+« style classique ». Changer de style ne déplace aucun équipement : seuls les traits sont
+redessinés.
+
+**Un réglage du poste, pas du document.** Le style est retenu d'une séance à l'autre sur le
+poste ; il ne voyage pas dans le fichier du schéma. Un poste qui n'a jamais rien choisi ouvre
+en Couloirs ; un poste qui avait déjà choisi un style garde le sien. Deux réglages
+d'installation : `?rendu=peigne` dans l'adresse impose un style le temps d'une séance, et
+compiler avec `VITE_RENDU=classique` change le style proposé à ceux qui n'ont rien choisi.
+
+Les cinq styles **rangés** — tous sauf Classique — lisent le plan entier avant de tracer :
+
+- **Aucune liaison n'en recouvre une autre**, et aucune ne passe sur un équipement — sur un
+  schéma rangé par le placement automatique comme sur un schéma **posé à la main**. Quand le
+  plan est en rangées, chaque liaison reçoit sa piste dans le couloir qui les sépare ; quand
+  il ne l'est pas, un second traceur cherche un chemin libre sur un quadrillage, liaison par
+  liaison. Le compteur en bas du plan l'écrit : « aucune liaison superposée ».
+- **Le plan suit la main** — pendant qu'on déplace un équipement, seules ses liaisons sont
+  retracées ; au lâcher, le plan entier est repris.
+- **Ce que vous avez tracé est respecté** — point de passage, accroche posée, côté choisi :
+  la liaison passe par où vous l'avez dit, et les autres s'écartent autour d'elle.
+- **Une liaison mise en « Droite »** reste une ligne droite, tirée du centre d'un symbole au
+  centre de l'autre ; elle peut donc couper d'autres traits. C'est une décision, pas un
+  accident : *Tracé auto* la rend au style.
+- **Câbles parallèles réunis** — deux câbles entre les deux mêmes équipements se dessinent
+  d'un seul trait double. Les débits et les ovales d'agrégat sont masqués au choix du style ;
+  les cases *Afficher les débits* et *Encercler les agrégats* les remettent.
+- **Ce que dit le compteur quand la place manque** — « n couloir(s) trop étroit(s) » : deux
+  rangées sont trop proches pour le nombre de liaisons qui passent entre elles, *Ranger* les
+  écarte. « n liaison(s) sur un équipement » : des équipements se chevauchent et il n'y a plus
+  de chemin pour les contourner — écartez-les.
+
+Le style **Classique** garde son propre mécanisme, décrit dans les trois sections qui
+suivent, et ses trois réglages de *Mise en page* : *Tracé des liaisons* (orthogonal ou
+direct), *Écarter les liaisons superposées* et *Enjamber les croisements*. Ces réglages
+n'apparaissent pas dans les styles rangés, où ils n'auraient rien à régler.
+
 ## Liaisons superposées
 
 Deux câbles qui se superposent, c'est pire qu'un croisement : le croisement se voit, la
 superposition se cache — on ne voit qu'un trait là où il y en a quatre, et le schéma ment.
-Par défaut, l'application l'empêche :
+Les styles rangés l'excluent par construction (voir *Styles de liaisons*). Le style
+**Classique**, lui, s'en défend ainsi :
 
 - **Répartition des accroches** — les liaisons qui quittent un équipement par le même côté
   sont réparties le long de l'arête, **dans l'ordre de leurs destinations** : celle qui part le
@@ -886,7 +940,8 @@ Par défaut, l'application l'empêche :
   accroche posée à la main garde exactement son tracé, et les autres s'écartent autour d'elle.
   Superposer deux liaisons reste donc possible : c'est alors une décision, pas un accident.
 - **Mesure** — le compteur en bas du plan indique combien de couples de liaisons restent
-  confondus. Sur le schéma d'exemple : **79 sans le mécanisme, 6 avec**.
+  confondus. Sur le schéma d'exemple : **79 sans le mécanisme, 6 avec** — et aucun dans les
+  styles rangés.
 - La case *Mise en page → Écarter les liaisons superposées* (ou « masque les superpositions »
   à la voix) rend l'ancien comportement.
 
@@ -961,8 +1016,10 @@ d'agrégat — suit le mode de visualisation, comme avant.
 ## Croisements de liaisons
 
 Deux traits qui se coupent sans rien indiquer se lisent comme un raccordement : on croit voir
-une patte là où il n'y a qu'un croisement. NetSchema applique la convention des schémas
-électriques — **la liaison du dessus enjambe l'autre par un petit pont**.
+une patte là où il n'y a qu'un croisement. En style **Classique**, NetSchema applique la
+convention des schémas électriques — **la liaison du dessus enjambe l'autre par un petit
+pont**. Les styles rangés n'en dessinent pas : deux liaisons n'y partagent jamais un tronçon,
+un croisement s'y lit donc comme un croisement.
 
 - Les croisements sont recalculés à chaque changement du schéma, segment par segment.
 - Deux liaisons branchées sur le même équipement ne comptent pas comme un croisement à leurs
@@ -986,12 +1043,17 @@ faire passer une liaison ailleurs, il faut pouvoir la prendre en main.
 - **Déplacer** un point : glissez sa poignée bleue (aimantée à la grille si l'option est
   active). **Supprimer** : double-clic dessus.
 - **Forme**, liaison par liaison (inspecteur → *Tracé*) : comme le schéma, orthogonale,
-  directe ou **courbe**. Le réglage global reste dans *Mise en page*.
+  directe ou **courbe**. Le réglage global — *Mise en page → Tracé des liaisons* — est celui
+  du style Classique ; dans les autres styles, c'est le style qui trace.
+- **En symboles, une liaison directe vise le centre des deux équipements** et s'arrête au
+  bord de leur silhouette : elle ne barre plus le symbole ni son nom. Deux liaisons directes
+  qui se suivraient sur le même axe sont écartées l'une de l'autre.
 - **Côté d'accroche** imposé au départ et à l'arrivée : dessus, dessous, gauche, droite —
   ou automatique. C'est ce qui permet de faire sortir deux liaisons par des faces
   différentes du même équipement.
 - **Tracé auto** (bouton de l'inspecteur) efface points de passage, forme et accroches.
-- À la voix : « Tracé courbe », « Réinitialise le tracé » sur la liaison sélectionnée.
+- À la voix : « Tracé courbe », « Réinitialise le tracé » sur la liaison sélectionnée ;
+  « style couloirs », « style peigne »… pour le plan entier.
 
 ### Où la liaison se branche
 
@@ -1860,9 +1922,17 @@ src/
   lib/imagesTypes.ts    images personnalisées des types : contrôle, registre poste / installation, lots
   lib/preparerImage.ts  préparation d'une image choisie (rognage, réduction) et dossier public/symboles
   lib/patterns.ts       bibliothèque de modèles d'architectures redondées
-  lib/routing.ts        tracé des liaisons : automatique, points de passage, accroches libres, courbes
+  lib/routing.ts        tracé d'une liaison : automatique, points de passage, accroches libres, courbes
+  lib/rendu.ts          les six styles de liaisons et celui d'une installation neuve (Couloirs)
+  lib/plan.ts           tracé d'ensemble des styles rangés : lit le plan, choisit le traceur, suit le geste
+  lib/traces.ts         traceur par rangées : une piste par liaison dans chaque couloir, troncs communs
+  lib/libre.ts          traceur libre : chemin sur un quadrillage, pour les plans posés à la main
+  lib/separer.ts        dernière passe : écarte ce qui se suivrait encore sur le même axe
+  lib/faisceaux.ts      câbles parallèles d'un même couple réunis en un trait double
+  lib/cadres.ts         cadres de groupe vus par le tracé : les liaisons évitent leurs bords et leurs titres
+  lib/raccords.ts       prolongement des liaisons sous les symboles, sans jamais en ressortir
   lib/crossings.ts      croisements à enjamber (ponts) et détection des superpositions
-  lib/spread.ts         répartition des accroches et couloirs, pour ne pas superposer les liaisons
+  lib/spread.ts         style classique : répartition des accroches et couloirs voisins
   lib/labels.ts         placement des étiquettes de liaison sans recouvrement
   lib/viewModes.ts      modes de visualisation : architecture, technique, présentation
   lib/exportImage.ts    export SVG / PNG

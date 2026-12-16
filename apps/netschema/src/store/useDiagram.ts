@@ -3197,9 +3197,26 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
         return { ok: true, message: `Tracé ${labels[intent.shape]}.` }
       }
 
-      case 'linkStyle':
+      case 'linkStyle': {
         get().setDisplay({ linkStyle: intent.style })
-        return { ok: true, message: intent.style === 'straight' ? 'Liaisons en ligne droite.' : 'Liaisons orthogonales.' }
+        const fait = intent.style === 'straight' ? 'Liaisons en ligne droite.' : 'Liaisons orthogonales.'
+        // Un style rangé trace lui-même chaque liaison : le réglage est gardé pour le style
+        // classique, et on le dit plutôt que de laisser croire qu'il a changé le plan.
+        const recette = recetteDe(state.rendu)
+        return recette.range
+          ? {
+              ok: true,
+              message: `Réglage noté pour le style Classique : le style ${recette.label} range lui-même les liaisons. Dites « style classique » pour le voir.`,
+            }
+          : { ok: true, message: fait }
+      }
+
+      case 'rendu': {
+        const recette = recetteDe(intent.style)
+        if (state.rendu === intent.style) return { ok: true, message: `Les liaisons sont déjà au style ${recette.label}.` }
+        get().setRendu(intent.style)
+        return { ok: true, message: `Style des liaisons : ${recette.label}.` }
+      }
 
       case 'toggle':
         get().setDisplay({ [intent.key]: intent.value })

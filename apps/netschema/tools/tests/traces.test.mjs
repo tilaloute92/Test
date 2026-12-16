@@ -13,7 +13,7 @@ import { afterEach, describe, it } from 'node:test'
 const { tracerFils } = await import('../../src/lib/traces.ts')
 const { autoLayout } = await import('../../src/lib/layout.ts')
 const { regrouperBrins } = await import('../../src/lib/faisceaux.ts')
-const { RECETTES, recetteDe } = await import('../../src/lib/rendu.ts')
+const { RECETTES, recetteDe, RENDU_PAR_DEFAUT, STYLES_AU_MENU, lireRendu } = await import('../../src/lib/rendu.ts')
 const { cadresDuPlan } = await import('../../src/lib/cadres.ts')
 const { demiAccroche } = await import('../../src/lib/accroches.ts')
 const { demiEmprise } = await import('../../src/lib/symboles.ts')
@@ -114,6 +114,25 @@ describe('styles de liaisons', () => {
     assert.equal(RECETTES[0].range, false)
     assert.ok(RECETTES.filter((recette) => recette.range).length >= 5)
     assert.equal(new Set(RECETTES.map((recette) => recette.id)).size, RECETTES.length)
+  })
+
+  it('ouvre une installation neuve en « Couloirs », un style rangé', () => {
+    assert.equal(RENDU_PAR_DEFAUT, 'couloirs')
+    assert.equal(recetteDe(RENDU_PAR_DEFAUT).range, true)
+    assert.equal(recetteDe(RENDU_PAR_DEFAUT).troncs, false)
+  })
+
+  it('présente les menus avec le style par défaut en tête et le tracé d’origine en dernier', () => {
+    assert.equal(STYLES_AU_MENU[0].id, RENDU_PAR_DEFAUT)
+    assert.equal(STYLES_AU_MENU.at(-1).id, 'classique')
+    assert.deepEqual([...STYLES_AU_MENU.map((recette) => recette.id)].sort(), [...RECETTES.map((recette) => recette.id)].sort())
+  })
+
+  it('ne retient d’un réglage enregistré que les styles connus', () => {
+    assert.equal(lireRendu('peigne'), 'peigne')
+    assert.equal(lireRendu('classique'), 'classique')
+    assert.equal(lireRendu('zigzag'), null)
+    assert.equal(lireRendu(null), null)
   })
 })
 

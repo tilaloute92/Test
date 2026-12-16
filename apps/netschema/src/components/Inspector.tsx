@@ -22,7 +22,7 @@ import {
 } from '../lib/aggregates'
 import { collapsibleGroups } from '../lib/derive'
 import { modeDefinition, VIEW_MODES } from '../lib/viewModes'
-import { RECETTES, recetteDe, type StyleRendu } from '../lib/rendu'
+import { STYLES_AU_MENU, recetteDe, type StyleRendu } from '../lib/rendu'
 import { allDevices, LAYER_LABELS, LINKS, ROLES, rankOf } from '../lib/catalog'
 import { CLIGNOTEMENT_MAX, CLIGNOTEMENT_MIN, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
@@ -1424,28 +1424,31 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
 
         {/*
           Style des liaisons : le parti pris de dessin du plan entier. Le réglage « Tracé »
-          qui suit ne vaut que pour le style classique, liaison par liaison.
+          qui suit ne vaut que pour le style classique : un style rangé trace lui-même chaque
+          liaison, et lui montrer un réglage sans effet ferait chercher une panne.
         */}
         <Field label="Style des liaisons">
           <Select
             value={rendu}
             onChange={(value) => setRendu(value as StyleRendu)}
-            options={RECETTES.map((recette) => ({ value: recette.id, label: recette.label }))}
+            options={STYLES_AU_MENU.map((recette) => ({ value: recette.id, label: recette.label }))}
           />
         </Field>
         <p className="-mt-1 text-[11.5px] leading-snug text-slate-500">
           {recetteDe(rendu).resume} {recetteDe(rendu).usage}
         </p>
-        <Field label="Tracé des liaisons">
-          <Select
-            value={linkStyle}
-            onChange={(value) => setDisplay({ linkStyle: value as 'orthogonal' | 'straight' })}
-            options={[
-              { value: 'orthogonal', label: 'Orthogonal (angles droits)' },
-              { value: 'straight', label: 'Direct (ligne droite)' },
-            ]}
-          />
-        </Field>
+        {!recetteDe(rendu).range && (
+          <Field label="Tracé des liaisons">
+            <Select
+              value={linkStyle}
+              onChange={(value) => setDisplay({ linkStyle: value as 'orthogonal' | 'straight' })}
+              options={[
+                { value: 'orthogonal', label: 'Orthogonal (angles droits)' },
+                { value: 'straight', label: 'Direct (ligne droite)' },
+              ]}
+            />
+          </Field>
+        )}
         <div className="flex flex-col gap-1.5 pt-1">
           <Checkbox checked={showIp} onChange={(v) => setDisplay({ showIp: v })} label="Afficher les adresses IP" />
           <Checkbox checked={showVlans} onChange={(v) => setDisplay({ showVlans: v })} label="Afficher les VLAN" />
@@ -1483,16 +1486,24 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
             label="Marquer les VLAN d’interconnexion (HA, transit)"
           />
           <Checkbox checked={showLayerLabels} onChange={(v) => setDisplay({ showLayerLabels: v })} label="Afficher les noms de couches" />
-          <Checkbox
-            checked={spreadLinks}
-            onChange={(v) => setDisplay({ spreadLinks: v })}
-            label="Écarter les liaisons superposées"
-          />
-          <Checkbox
-            checked={showHops}
-            onChange={(v) => setDisplay({ showHops: v })}
-            label="Enjamber les croisements de liaisons"
-          />
+          {/*
+            Deux cases du style classique. Un style rangé écarte toujours les liaisons et ne
+            dessine pas de pont : y laisser ces cases, ce serait offrir deux réglages sans effet.
+          */}
+          {!recetteDe(rendu).range && (
+            <Checkbox
+              checked={spreadLinks}
+              onChange={(v) => setDisplay({ spreadLinks: v })}
+              label="Écarter les liaisons superposées"
+            />
+          )}
+          {recetteDe(rendu).ponts && (
+            <Checkbox
+              checked={showHops}
+              onChange={(v) => setDisplay({ showHops: v })}
+              label="Enjamber les croisements de liaisons"
+            />
+          )}
           <Checkbox
             checked={minimapOpen}
             onChange={(v) => useDiagram.getState().setPanelOpen('minicarte', v)}
