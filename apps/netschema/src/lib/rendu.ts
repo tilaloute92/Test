@@ -8,7 +8,8 @@ import type { Coins } from './traces'
  * les traits, ce qu'on réunit, ce qu'on écrit dessus — plutôt qu'une case de plus à cocher.
  *
  * Le style « classique » est le dessin d'origine, liaison par liaison. Les autres lisent le
- * plan avant de tracer (voir `traces.ts`) : aucune liaison n'y recouvre une autre. Ils
+ * plan avant de tracer (voir `plan.ts`) : aucune liaison n'y recouvre une autre, que le plan
+ * ait été rangé ou posé à la main. Ils
  * partagent trois allègements :
  *
  * - les câbles parallèles d'un même couple d'équipements sont **réunis en un faisceau**,

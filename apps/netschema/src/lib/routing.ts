@@ -549,3 +549,44 @@ export function segmentMidpoints(geometry: LinkGeometry): { index: number; point
   }
   return handles
 }
+
+/**
+ * Milieux de tronçon pris le long du trait lui-même. Un tracé d'ensemble contourne les
+ * équipements : le milieu de la corde entre deux points de passage tomberait à côté du trait.
+ */
+export function pathMidpoints(geometry: LinkGeometry): { index: number; point: Point }[] {
+  const { points, nodes } = geometry
+  if (points.length < 2 || nodes.length < 2) return []
+  // Repère de chaque point de passage sur le trait : le sommet le plus proche, dans l'ordre.
+  const reperes: number[] = [0]
+  for (let n = 1; n < nodes.length - 1; n += 1) {
+    let choix = reperes[reperes.length - 1]
+    let record = Infinity
+    for (let k = choix; k < points.length; k += 1) {
+      const ecart = Math.hypot(points[k].x - nodes[n].x, points[k].y - nodes[n].y)
+      if (ecart < record) {
+        record = ecart
+        choix = k
+      }
+    }
+    reperes.push(choix)
+  }
+  reperes.push(points.length - 1)
+  const handles: { index: number; point: Point }[] = []
+  for (let n = 0; n < reperes.length - 1; n += 1) {
+    let longueur = 0
+    for (let k = reperes[n]; k < reperes[n + 1]; k += 1) longueur += Math.hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y)
+    if (longueur < 44) continue
+    let reste = longueur / 2
+    for (let k = reperes[n]; k < reperes[n + 1]; k += 1) {
+      const pas = Math.hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y)
+      if (pas >= reste && pas > 0) {
+        const t = reste / pas
+        handles.push({ index: n, point: { x: points[k].x + (points[k + 1].x - points[k].x) * t, y: points[k].y + (points[k + 1].y - points[k].y) * t } })
+        break
+      }
+      reste -= pas
+    }
+  }
+  return handles
+}

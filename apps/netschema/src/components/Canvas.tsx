@@ -50,9 +50,10 @@ import {
 } from '../lib/routing'
 import { couperEnDeux, couperLignes, labelSize, placeLabels, POIDS_TEXTE, type LabelCandidate, type Rect } from '../lib/labels'
 import { assignLanes, corridorOf, spreadAnchors, type SpreadResult } from '../lib/spread'
-import { libelleFaisceau, regrouperBrins, traceeALaMain } from '../lib/faisceaux'
+import { libelleFaisceau, regrouperBrins } from '../lib/faisceaux'
 import { recetteDe } from '../lib/rendu'
-import { tracerFils, type Encombrement, type FilATracer, type Jonction } from '../lib/traces'
+import { type Encombrement, type Jonction } from '../lib/traces'
+import { tracerPlan, type PlanTrace, type Routeur } from '../lib/plan'
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
@@ -162,6 +163,14 @@ function pastilleDeRole(node: DisplayNode, largeurBoite: number, hauteurBoite: n
   return [{ x: node.x + largeurBoite / 2 + 8 - largeur / 2, y: node.y - hauteurBoite / 2 + 1, width: largeur, height: 14, poids: POIDS_TEXTE }]
 }
 
+/** Ce que le tracé d'ensemble dit de lui-même : ce qu'il n'a pas su séparer ou contourner. */
+interface BilanTrace {
+  restantes: number
+  traversees: number
+  echecs: number
+  routeur: Routeur
+}
+
 interface DragState {
   pointerId: number
   startX: number
@@ -238,6 +247,13 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   const endpointDragRef = useRef<EndpointDragState | null>(null)
   const labelDragRef = useRef<LabelDragState | null>(null)
   const lagDragRef = useRef<LagDragState | null>(null)
+  /**
+   * Un équipement ou un point de passage est en train d'être glissé. Les tracés d'ensemble ne
+   * retracent alors que les liaisons touchées, à partir du dernier plan complet ; au relâcher,
+   * le plan entier est retracé.
+   */
+  const [enGeste, setEnGeste] = useState(false)
+  const dernierPlan = useRef<PlanTrace | null>(null)
   /** Point d'accroche choisi sur l'équipement de départ, en mode « Relier ». */
   const connectAttachRef = useRef<Attach | null>(null)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
@@ -859,6 +875,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       } else {
         waypoints[linkDrag.index] = point
       }
+      setEnGeste(true)
       store.setLinkWaypoints(link.id, waypoints)
       return
     }
@@ -890,6 +907,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
           ? { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID }
           : { x: Math.round(x), y: Math.round(y) }
       }
+      setEnGeste(true)
       useDiagram.getState().setNodePositions(positions)
       return
     }
@@ -949,6 +967,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     lagDragRef.current = null
     layerDragRef.current = null
     setAccroche(null)
+    setEnGeste(false)
     clearTimeout(nodeHoverTimer.current)
     setHoveredNode(null)
   }
@@ -1243,63 +1262,32 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     const sansTitre = new Map<string, Rectangle>()
     if (tracesRanges) {
       /*
-        Tracé d'ensemble. Ce que l'utilisateur a dessiné à la main — points de passage,
-        accroche posée, forme imposée — garde le tracé liaison par liaison : il passe par où
-        on lui a dit.
+        Tracé d'ensemble : le plan entier est lu avant de tracer. Ce que l'utilisateur a dessiné
+        à la main — points de passage, accroche posée, côté choisi — passe par où il l'a dit, et
+        les autres liaisons s'écartent autour.
       */
-      const map = new Map<string, LinkGeometry>()
-      const fils: FilATracer[] = []
-      for (const link of liens) {
-        const from = nodeById.get(link.from)
-        const to = nodeById.get(link.to)
-        if (!from || !to) continue
-        if (traceeALaMain(link)) {
-          map.set(
-            link.id,
-            linkGeometry(from, to, {
-              style: 'orthogonal',
-              shape: link.shape,
-              waypoints: link.waypoints,
-              anchorA: link.anchorA,
-              anchorB: link.anchorB,
-              attachA: link.attachA,
-              attachB: link.attachB,
-            }),
-          )
-          continue
-        }
-        const double = (regroupes?.brins.get(link.id)?.length ?? 1) > 1
-        const couleur = linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color
-        const marque = showInterco ? marqueInterconnexion(link, usagesAffiches) ?? '' : ''
-        fils.push({
-          id: link.id,
-          from: link.from,
-          to: link.to,
-          // Deux traits ne partagent un tronc que s'ils se dessinent exactement pareil.
-          aspect: `${link.kind}|${couleur}|${link.redundant || link.dashed ? 'p' : ''}|${double ? '2' : '1'}|${marque}`,
-        })
-      }
-      const resultat = tracerFils(display.nodes, fils, {
+      const plan = tracerPlan(display.nodes, display.links, {
+        style: rendu,
         direction,
-        troncs: recette.troncs,
-        coins: recette.coins,
         cadres: cadresDuTrace,
-        accroche: (type) => demiAccroche(type, direction),
+        faisceaux: regroupes,
+        // Pendant un geste, seules les liaisons qu'il touche sont retracées : le plan suit la main.
+        precedent: enGeste ? dernierPlan.current ?? undefined : undefined,
+        // Deux traits ne partagent un tronc que s'ils se dessinent exactement pareil.
+        aspect: (link, double) => {
+          const couleur = linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color
+          const marque = showInterco ? marqueInterconnexion(link, usagesAffiches) ?? '' : ''
+          return `${link.kind}|${couleur}|${link.redundant || link.dashed ? 'p' : ''}|${double ? '2' : '1'}|${marque}`
+        },
       })
-      for (const [id, geometry] of resultat.geometries) map.set(id, geometry)
-      // Chaque brin d'un faisceau répond du tracé de son porteur : projecteur, analyse d'impact.
-      if (regroupes) {
-        for (const [id, porteur] of regroupes.porteur) {
-          const geometry = map.get(porteur)
-          if (geometry && !map.has(id)) map.set(id, geometry)
-        }
-      }
+      if (!plan.provisoire) dernierPlan.current = plan
       return {
-        geometries: map,
-        jonctions: resultat.jonctions,
-        troncs: resultat.troncs,
-        couloirs: resultat.couloirs,
-        titres: resultat.titres,
+        geometries: plan.geometries,
+        jonctions: plan.jonctions,
+        troncs: plan.troncs,
+        couloirs: plan.couloirs,
+        titres: plan.titres,
+        bilan: { restantes: plan.restantes.length, traversees: plan.traversees, echecs: plan.echecs, routeur: plan.routeur } as BilanTrace | null,
       }
     }
 
@@ -1330,7 +1318,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     }
 
     const map = build(new Map())
-    if (!spreadLinks) return { geometries: map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre }
+    if (!spreadLinks) return { geometries: map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null }
 
     /*
      * Après la répartition des accroches, deux liaisons peuvent encore emprunter le même
@@ -1346,8 +1334,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       return corridor ? [corridor] : []
     })
     const lanes = assignLanes(corridors, LANE_STEP)
-    return { geometries: lanes.size > 0 ? build(lanes) : map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre }
-  }, [display.links, display.nodes, liens, regroupes, nodeById, linkStyle, linkOffsets, spreads, spreadLinks, tracesRanges, recette.troncs, recette.coins, cadresDuTrace, direction, osi, diagram.vlans, showInterco, usagesAffiches])
+    return { geometries: lanes.size > 0 ? build(lanes) : map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null }
+  }, [display.links, display.nodes, regroupes, nodeById, linkStyle, linkOffsets, spreads, spreadLinks, tracesRanges, rendu, cadresDuTrace, direction, osi, diagram.vlans, showInterco, usagesAffiches, enGeste])
   const geometries = traces.geometries
   const jonctions = traces.jonctions
   /*
@@ -1919,18 +1907,19 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   /** Liaisons encore confondues : c'est la mesure de ce qui reste illisible. */
   const overlapCount = useMemo(
     () =>
-      overlappingPairs(
-        liens.flatMap((link) => {
-          const geometry = geometries.get(link.id)
-          return geometry ? [{ id: link.id, points: geometry.points }] : []
-        }),
-        // Les branches d'un même tronc partagent leur départ exprès : ce n'est pas un défaut.
-      ).filter(([a, b]) => {
-        const tronc = traces.troncs.get(a)
-        return tronc === undefined || tronc !== traces.troncs.get(b)
-      }).length,
-    [liens, geometries, traces.troncs],
+      // Le tracé d'ensemble compte lui-même ce qu'il n'a pas su séparer.
+      traces.bilan
+        ? traces.bilan.restantes
+        : overlappingPairs(
+            liens.flatMap((link) => {
+              const geometry = geometries.get(link.id)
+              return geometry ? [{ id: link.id, points: geometry.points }] : []
+            }),
+          ).length,
+    [liens, geometries, traces.bilan],
   )
+  /** Liaisons qui passent sur un équipement : il n'y a plus de place pour le contourner. */
+  const surEquipement = traces.bilan ? traces.bilan.traversees + traces.bilan.echecs : 0
   /**
    * Couloirs où les pistes ne tiennent pas à l'aise : deux rangées trop proches pour le
    * nombre de liaisons qui passent entre elles. « Ranger » les écarte.
@@ -2921,6 +2910,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         collapsed.length > 0 ||
         hopCount > 0 ||
         overlapCount > 0 ||
+        surEquipement > 0 ||
         couloirsEtroits > 0 ||
         (tracesRanges && liens.length > 0) ||
         agregatsMasques > 0) && (
@@ -2935,6 +2925,9 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
               : tracesRanges && liens.length > 0
                 ? 'aucune liaison superposée'
                 : null,
+            surEquipement > 0
+              ? `${surEquipement} liaison(s) sur un équipement — écartez ceux qui se chevauchent`
+              : null,
             couloirsEtroits > 0 ? `${couloirsEtroits} couloir(s) trop étroit(s) — « Ranger » écarte les rangées` : null,
           ]
             .filter(Boolean)

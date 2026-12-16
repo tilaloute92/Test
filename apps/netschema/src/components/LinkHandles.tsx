@@ -1,4 +1,4 @@
-import { linkGeometry, segmentMidpoints, type LinkGeometry } from '../lib/routing'
+import { linkGeometry, pathMidpoints, segmentMidpoints, type LinkGeometry } from '../lib/routing'
 import type { LinkStyle, NetLink, NetNode } from '../types'
 
 interface Props {
@@ -111,7 +111,7 @@ export function LinkHandles({
         </g>
       ))}
       {/* Milieu de segment : tirer ici crée un point de passage. */}
-      {segmentMidpoints(geometry).map((handle) => (
+      {(fournie && fournie.shape === 'orthogonal' ? pathMidpoints(geometry) : segmentMidpoints(geometry)).map((handle) => (
         <circle
           key={`insert-${handle.index}`}
           cx={handle.point.x}

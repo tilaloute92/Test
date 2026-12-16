@@ -1,6 +1,7 @@
 import { apparenceCourante, boiteAccroche, debordBas, retraitRepartition } from './empreinte'
 import { midpointOf, type LinkGeometry, type Point } from './routing'
 import type { CadreAEviter, Rectangle } from './cadres'
+import { separer, type Latitude, type TraitASeparer } from './separer'
 import { NODE_H, NODE_W, type LayoutDirection } from '../types'
 
 /**
@@ -97,6 +98,16 @@ export interface OptionsTraces {
   coins?: Coins
   /** Cadres affichés sur le plan : les traits ne longent pas leurs bords, ni ne barrent leurs titres. */
   cadres?: CadreAEviter[]
+  /** Tracés dessinés à la main : ils passent où on les a mis, et les autres s'en écartent. */
+  fixes?: TraitFixe[]
+}
+
+/** Tracé imposé par l'utilisateur : points de passage, accroche posée, forme choisie. */
+export interface TraitFixe {
+  id: string
+  points: Point[]
+  from: string
+  to: string
 }
 
 /** Point où un tronc se divise : on y pose une pastille, pour le distinguer d'un croisement. */
@@ -125,6 +136,19 @@ export interface ResultatTraces {
    * cadre jusqu'à un endroit qu'aucune liaison ne traverse ; le plan l'écrit là.
    */
   titres: Map<string, Rectangle>
+  /**
+   * Le plan se lit en rangées : des équipements alignés, séparés par des couloirs. C'est la
+   * condition de ce tracé ; sur un plan posé librement, mieux vaut le tracé libre (`libre.ts`).
+   */
+  lisible: boolean
+  /** Angles de chaque tracé, avant arrondi : ce que lit un autre tracé pour s'en écarter. */
+  angles: Map<string, Point[]>
+  /** Les tracés tels qu'ils ont été écrits : de quoi les réécrire avec ceux d'un autre calcul. */
+  ecrits: TraitAEcrire[]
+  /** Équipements d'une rangée qui n'en est pas une : leurs liaisons sont mieux tracées librement. */
+  irreguliers: Set<string>
+  /** Couples de liaisons qu'on n'a pas su séparer : deux tracés imposés, le plus souvent. */
+  restantes: [string, string][]
 }
 
 export interface Encombrement {
@@ -194,6 +218,11 @@ const RECUL = 23
 const PROCHE = 12
 /** Deux traits parallèles plus proches que cela se confondent à l'œil. */
 const ECART_TRAITS = 6
+/**
+ * Deux voisins d'une rangée peuvent se serrer de près — « Ranger » pose les paires redondées
+ * presque bord à bord. Au-delà de ce recouvrement, ce n'est plus une rangée mais une pile.
+ */
+const CHEVAUCHEMENT = 20
 /** Profondeur des couloirs situés au-dessus de la première rangée et sous la dernière. */
 const HORS_PLAN = 58
 /** Taille d'un coin coupé, tant que les traits voisins sont assez loin. */
@@ -455,7 +484,7 @@ function nettoyer(points: Repere[]): Repere[] {
  * réglée sur l'écart des traits voisins — deux coins coupés trop grands, l'un derrière
  * l'autre, mettraient leurs biais bout à bout.
  */
-function biseauter(points: Point[], coupes: number[]): Point[] {
+export function biseauter(points: Point[], coupes: number[]): Point[] {
   if (points.length < 3) return points
   const sortie: Point[] = [points[0]]
   for (let i = 1; i < points.length - 1; i += 1) {
@@ -487,7 +516,7 @@ const nombre = (valeur: number) => String(Math.round(valeur * 100) / 100)
  * donnent que la moitié, puisqu'ils en servent deux. Avec un grand rayon, la liaison quitte
  * l'équipement en tournant déjà : c'est ce qui fait les « courbes ».
  */
-function chemin(points: Point[], rayon: number): string {
+export function chemin(points: Point[], rayon: number): string {
   if (points.length < 2) return ''
   let d = `M ${nombre(points[0].x)} ${nombre(points[0].y)}`
   for (let i = 1; i < points.length - 1; i += 1) {
@@ -510,13 +539,125 @@ function chemin(points: Point[], rayon: number): string {
   return `${d} L ${nombre(dernier.x)} ${nombre(dernier.y)}`
 }
 
+/** Un tracé prêt à être écrit : ses angles, dans le sens où il se dessine. */
+export interface TraitAEcrire {
+  id: string
+  angles: Point[]
+  /** Taille du coin coupé que chaque angle peut recevoir. */
+  coupes: number[]
+  /** Le tracé est donné de l'arrivée de la liaison vers son départ. */
+  inverse: boolean
+  /** Il partage son départ avec d'autres : il se dessine depuis le tronc. */
+  partage: boolean
+  etiquette?: LinkGeometry['etiquette']
+}
+
+/**
+ * Écrit les tracés : coins arrondis, amples ou coupés, chemin SVG, milieu pour l'étiquette.
+ *
+ * Coins coupés : deux biais de même pente, l'un derrière l'autre, se prolongeraient en un seul
+ * trait. Un coin raboté par un tronçon court peut tomber dans l'axe d'un autre ; on raccourcit
+ * alors le plus grand des deux, jusqu'à ce qu'il ne reste rien de commun.
+ */
+export function ecrireTraits(traits: TraitAEcrire[], coins: Coins, troncs: Map<string, string>): Map<string, LinkGeometry> {
+  const rayon = coins === 'coupes' ? 0 : coins === 'amples' ? RAYON_AMPLE : RAYON
+  if (coins === 'coupes') {
+    for (let tour = 0; tour < 6; tour += 1) {
+      interface Biais {
+        trait: number
+        coin: number
+        de: Point
+        a: Point
+      }
+      const biais: Biais[] = []
+      traits.forEach((trait, index) => {
+        const points = biseauter(trait.angles, trait.coupes)
+        // Chaque coin coupé a laissé deux points : on retrouve à quel coin ils appartiennent.
+        let coin = 1
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const dx = points[i + 1].x - points[i].x
+          const dy = points[i + 1].y - points[i].y
+          if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) continue
+          while (
+            coin < trait.angles.length - 1 &&
+            Math.hypot(trait.angles[coin].x - points[i].x, trait.angles[coin].y - points[i].y) > trait.coupes[coin] + 0.5
+          ) {
+            coin += 1
+          }
+          biais.push({ trait: index, coin, de: points[i], a: points[i + 1] })
+        }
+      })
+      let retouche = false
+      for (let i = 0; i < biais.length; i += 1) {
+        for (let j = i + 1; j < biais.length; j += 1) {
+          const x = biais[i]
+          const y = biais[j]
+          if (x.trait === y.trait) continue
+          const tronc = troncs.get(traits[x.trait].id)
+          if (tronc !== undefined && tronc === troncs.get(traits[y.trait].id)) continue
+          const ux = x.a.x - x.de.x
+          const uy = x.a.y - x.de.y
+          const vx = y.a.x - y.de.x
+          const vy = y.a.y - y.de.y
+          // Même pente : les deux biais montent, ou descendent, du même côté.
+          if (ux * uy * (vx * vy) <= 0) continue
+          const longueur = Math.hypot(ux, uy)
+          const ecart = Math.abs((y.de.x - x.de.x) * uy - (y.de.y - x.de.y) * ux) / longueur
+          if (ecart >= ECART_TRAITS / 2) continue
+          const le = (p: Point) => ((p.x - x.de.x) * ux + (p.y - x.de.y) * uy) / longueur
+          const commun = Math.min(longueur, Math.max(le(y.de), le(y.a))) - Math.max(0, Math.min(le(y.de), le(y.a)))
+          if (commun <= 1) continue
+          const grand = (traits[x.trait].coupes[x.coin] ?? 0) >= (traits[y.trait].coupes[y.coin] ?? 0) ? x : y
+          const coupes = traits[grand.trait].coupes
+          // Deux droites tirées en biais : il n'y a pas de coin à raboter.
+          if (!(coupes[grand.coin] > 0)) continue
+          coupes[grand.coin] = Math.max(0, coupes[grand.coin] - commun / Math.SQRT2 - 2)
+          retouche = true
+        }
+      }
+      if (!retouche) break
+    }
+  }
+
+  const geometries = new Map<string, LinkGeometry>()
+  for (const trait of traits) {
+    const points = coins === 'coupes' ? biseauter(trait.angles, trait.coupes) : trait.angles
+    const ordonnes = trait.inverse ? [...points].reverse() : points
+    /*
+      Les branches d'un tronc se dessinent toutes depuis le tronc : sur un trait pointillé,
+      leurs tirets tombent alors au même endroit au lieu de se brouiller.
+    */
+    geometries.set(trait.id, {
+      d: chemin(trait.partage ? points : ordonnes, rayon),
+      shape: points.length === 2 ? 'straight' : 'orthogonal',
+      mid: midpointOf(ordonnes),
+      points: ordonnes,
+      nodes: [ordonnes[0], ordonnes[ordonnes.length - 1]],
+      waypoints: [],
+      etiquette: trait.etiquette,
+    })
+  }
+  return geometries
+}
+
 export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: OptionsTraces): ResultatTraces {
   const geometries = new Map<string, LinkGeometry>()
   const jonctions: Jonction[] = []
   const troncsDesFils = new Map<string, string>()
   const encombrement: Encombrement[] = []
   const titresPoses = new Map<string, Rectangle>()
-  const resultat: ResultatTraces = { geometries, jonctions, troncs: troncsDesFils, couloirs: encombrement, titres: titresPoses }
+  const resultat: ResultatTraces = {
+    geometries,
+    jonctions,
+    troncs: troncsDesFils,
+    couloirs: encombrement,
+    titres: titresPoses,
+    lisible: true,
+    angles: new Map(),
+    ecrits: [],
+    irreguliers: new Set(),
+    restantes: [],
+  }
   if (noeuds.length === 0) return resultat
 
   const vertical = options.direction !== 'LR'
@@ -547,12 +688,24 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
       utile: Math.min(demiC - 3, figure ?? utileHabituel),
     })
   }
+  /*
+    Une rangée réunit les équipements qui se suivent sans laisser la place d'un couloir : tant
+    que le haut du suivant n'est pas franchement sous le bas des précédents, il est des leurs.
+    Deux rangées ne se chevauchent donc jamais, où que les équipements aient été posés — un
+    couloir a toujours une hauteur.
+  */
   const tolerance = (vertical ? NODE_H : NODE_W) * 0.6
   const rangees: Rangee[] = []
+  let basCourant = -Infinity
   for (const place of [...places.values()].sort((a, b) => a.m - b.m || a.c - b.c || a.id.localeCompare(b.id))) {
     const courante = rangees[rangees.length - 1]
-    if (courante && place.m - courante.repere <= tolerance) courante.noeuds.push(place)
-    else rangees.push({ repere: place.m, noeuds: [place], debut: 0, fin: 0 })
+    if (courante && place.m - emprise.mAvant < basCourant + 2 * MARGE) {
+      courante.noeuds.push(place)
+      basCourant = Math.max(basCourant, place.m + emprise.mApres)
+    } else {
+      rangees.push({ repere: place.m, noeuds: [place], debut: 0, fin: 0 })
+      basCourant = place.m + emprise.mApres
+    }
   }
   rangees.forEach((rangee, index) => {
     rangee.noeuds.sort((a, b) => a.c - b.c || a.id.localeCompare(b.id))
@@ -562,6 +715,19 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
     })
     rangee.debut = Math.min(...rangee.noeuds.map((place) => place.m)) - emprise.mAvant
     rangee.fin = Math.max(...rangee.noeuds.map((place) => place.m)) + emprise.mApres
+    /*
+      Une vraie rangée : des équipements à la même hauteur, à peu de chose près, et côte à
+      côte. Un escalier, une pile, deux équipements l'un sur l'autre ne se lisent pas ainsi.
+    */
+    const hauteurs = rangee.noeuds.map((place) => place.m)
+    let reguliere = Math.max(...hauteurs) - Math.min(...hauteurs) <= tolerance
+    for (let i = 1; i < rangee.noeuds.length; i += 1) {
+      if (rangee.noeuds[i].c - rangee.noeuds[i - 1].c < emprise.cAvant + emprise.cApres - CHEVAUCHEMENT) reguliere = false
+    }
+    if (!reguliere) {
+      resultat.lisible = false
+      for (const place of rangee.noeuds) resultat.irreguliers.add(place.id)
+    }
   })
 
   /** Le couloir `k` précède la rangée `k` ; le dernier suit la dernière rangée. */
@@ -659,6 +825,22 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
       }
       obstacles.push(obstacle)
       titres.push({ cle: cadre.cle ?? '', obstacle, a: c1 - (t.c0 - c0), pied: cadre.pied && vertical ? m1 : null })
+    }
+  }
+  /*
+    Tracés dessinés à la main : chaque tronçon se tient comme un bord de cadre. Une piste ne
+    le suit pas, un passage non plus, et les accroches s'en écartent.
+  */
+  for (const fixe of options.fixes ?? []) {
+    for (let i = 0; i < fixe.points.length - 1; i += 1) {
+      const p = fixe.points[i]
+      const q = fixe.points[i + 1]
+      const [pc, pm, qc, qm] = vertical ? [p.x, p.y, q.x, q.y] : [p.y, p.x, q.y, q.x]
+      if (Math.abs(pm - qm) < 0.5) {
+        obstacles.push({ c0: Math.min(pc, qc), c1: Math.max(pc, qc), m0: pm - ECART_TRAITS, m1: pm + ECART_TRAITS, seuil: ECART_TRAITS, sens: 'travers', soude: true })
+      } else if (Math.abs(pc - qc) < 0.5) {
+        obstacles.push({ c0: pc - ECART_TRAITS, c1: pc + ECART_TRAITS, m0: Math.min(pm, qm), m1: Math.max(pm, qm), seuil: ECART_TRAITS, sens: 'avancee' })
+      }
     }
   }
   /*
@@ -1632,9 +1814,6 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
 
   /* ---- Dessin ------------------------------------------------------------------------ */
 
-  const coins = options.coins ?? 'arrondis'
-  const rayon = coins === 'coupes' ? 0 : coins === 'amples' ? RAYON_AMPLE : RAYON
-
   /*
     Taille des coins coupés d'un couloir : l'écart entre les deux traits les plus proches qui
     le parcourent, à peine plus. Deux biais de même pente ne peuvent alors se suivre que sur
@@ -1657,26 +1836,6 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
   const dessiner = (item: Parcours, reperes: Repere[], etiquette?: LinkGeometry['etiquette']) => {
     const nets = nettoyer(reperes)
     traits.push({ item, angles: enPlan(nets), coupes: nets.map((repere) => repere.coupe ?? BISEAU_MIN), etiquette })
-  }
-
-  const ecrire = (item: Parcours, angles: Point[], coupes: number[], etiquette?: LinkGeometry['etiquette']) => {
-    const points = coins === 'coupes' ? biseauter(angles, coupes) : angles
-    // Le parcours va de l'amont vers l'aval ; la liaison, de son départ à son arrivée.
-    const ordonnes = item.fil.from !== item.a.id ? [...points].reverse() : points
-    /*
-      Les branches d'un tronc se dessinent toutes depuis le tronc : sur un trait pointillé,
-      leurs tirets tombent alors au même endroit au lieu de se brouiller.
-    */
-    const partage = (item.tronc?.membres.length ?? 1) > 1
-    geometries.set(item.fil.id, {
-      d: chemin(partage ? points : ordonnes, rayon),
-      shape: points.length === 2 ? 'straight' : 'orthogonal',
-      mid: midpointOf(ordonnes),
-      points: ordonnes,
-      nodes: [ordonnes[0], ordonnes[ordonnes.length - 1]],
-      waypoints: [],
-      etiquette,
-    })
   }
 
   for (const item of parcours) {
@@ -1733,68 +1892,71 @@ export function tracerFils(noeuds: NoeudATracer[], fils: FilATracer[], options: 
     dessiner(item, reperes, etiquette)
   }
 
+  /* ---- Dernier rempart : rien ne recouvre rien ---------------------------------------- */
+
   /*
-    Coins coupés : deux biais de même pente, l'un derrière l'autre, se prolongeraient en un
-    seul trait. La taille choisie par couloir l'évite presque toujours ; un coin raboté par un
-    tronçon court peut encore tomber dans l'axe d'un autre. On raccourcit alors le plus grand
-    des deux, jusqu'à ce qu'il ne reste rien de commun.
+    Par construction, deux liaisons tracées ici ne se recouvrent pas. Un tracé dessiné à la
+    main, lui, passe où on l'a mis ; et sur un plan trop serré une piste peut encore en toucher
+    une autre. On relit donc tout, et ce qui se recouvre est écarté de quelques points.
   */
-  if (coins === 'coupes') {
-    for (let tour = 0; tour < 6; tour += 1) {
-      interface Biais {
-        trait: number
-        coin: number
-        de: Point
-        a: Point
-      }
-      const biais: Biais[] = []
-      traits.forEach((trait, index) => {
-        const points = biseauter(trait.angles, trait.coupes)
-        // Chaque coin coupé a laissé deux points : on retrouve à quel coin ils appartiennent.
-        let coin = 1
-        for (let i = 0; i < points.length - 1; i += 1) {
-          const dx = points[i + 1].x - points[i].x
-          const dy = points[i + 1].y - points[i].y
-          if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) continue
-          while (
-            coin < trait.angles.length - 1 &&
-            Math.hypot(trait.angles[coin].x - points[i].x, trait.angles[coin].y - points[i].y) > trait.coupes[coin] + 0.5
-          ) {
-            coin += 1
-          }
-          biais.push({ trait: index, coin, de: points[i], a: points[i + 1] })
-        }
-      })
-      let retouche = false
-      for (let i = 0; i < biais.length; i += 1) {
-        for (let j = i + 1; j < biais.length; j += 1) {
-          const x = biais[i]
-          const y = biais[j]
-          if (x.trait === y.trait) continue
-          const tronc = troncsDesFils.get(traits[x.trait].item.fil.id)
-          if (tronc !== undefined && tronc === troncsDesFils.get(traits[y.trait].item.fil.id)) continue
-          const ux = x.a.x - x.de.x
-          const uy = x.a.y - x.de.y
-          const vx = y.a.x - y.de.x
-          const vy = y.a.y - y.de.y
-          // Même pente : les deux biais montent, ou descendent, du même côté.
-          if (ux * uy * (vx * vy) <= 0) continue
-          const longueur = Math.hypot(ux, uy)
-          const ecart = Math.abs((y.de.x - x.de.x) * uy - (y.de.y - x.de.y) * ux) / longueur
-          if (ecart >= ECART_TRAITS / 2) continue
-          const le = (p: Point) => ((p.x - x.de.x) * ux + (p.y - x.de.y) * uy) / longueur
-          const commun = Math.min(longueur, Math.max(le(y.de), le(y.a))) - Math.max(0, Math.min(le(y.de), le(y.a)))
-          if (commun <= 1) continue
-          const grand = traits[x.trait].coupes[x.coin] >= traits[y.trait].coupes[y.coin] ? x : y
-          const coupes = traits[grand.trait].coupes
-          coupes[grand.coin] = Math.max(0, coupes[grand.coin] - commun / Math.SQRT2 - 2)
-          retouche = true
-        }
-      }
-      if (!retouche) break
+  const axeTravers = vertical ? 'x' : 'y'
+  const axeAvancee = vertical ? 'y' : 'x'
+  const aSeparer: TraitASeparer[] = traits.map((trait) => {
+    const item = trait.item
+    const surLeFlanc = item.genre === 'voisins'
+    const latitude = (place: Place): Latitude =>
+      surLeFlanc
+        ? { axe: axeAvancee, min: place.m - demiM + 3, max: place.m + demiM - 3 }
+        : { axe: axeTravers, min: place.c - demiC + 3, max: place.c + demiC - 3 }
+    return {
+      id: item.fil.id,
+      points: trait.angles,
+      tronc: troncsDesFils.get(item.fil.id),
+      from: item.a.id,
+      to: item.b.id,
+      boutA: latitude(item.a),
+      boutB: latitude(item.b),
     }
+  })
+  for (const fixe of options.fixes ?? []) aSeparer.push({ id: fixe.id, points: fixe.points, fixe: true, from: fixe.from, to: fixe.to })
+  const separation = separer(aSeparer, {
+    boites: [...places.values()].map((place) => {
+      const centre = point(place.c, place.m)
+      return {
+        id: place.id,
+        x1: centre.x - (vertical ? emprise.cAvant : emprise.mAvant) + 1,
+        x2: centre.x + (vertical ? emprise.cApres : emprise.mApres) - 1,
+        y1: centre.y - (vertical ? emprise.mAvant : emprise.cAvant) + 1,
+        y2: centre.y + (vertical ? emprise.mApres : emprise.cApres) - 1,
+      }
+    }),
+  })
+  resultat.restantes = separation.restantes
+  if (separation.retouches > 0) {
+    traits.forEach((trait, index) => {
+      trait.angles = aSeparer[index].points
+      // L'étiquette d'une branche suit son dernier tronçon, là où il est maintenant.
+      if (trait.etiquette?.troncon && trait.angles.length >= 2) {
+        const de = trait.angles[trait.angles.length - 2]
+        const a = trait.angles[trait.angles.length - 1]
+        trait.etiquette = { ...trait.etiquette, x: (de.x + a.x) / 2, y: (de.y + a.y) / 2, troncon: [de, a] }
+      }
+    })
   }
-  for (const trait of traits) ecrire(trait.item, trait.angles, trait.coupes, trait.etiquette)
+
+  for (const trait of traits) resultat.angles.set(trait.item.fil.id, trait.angles)
+
+  resultat.ecrits = traits.map((trait) => ({
+    id: trait.item.fil.id,
+    angles: trait.angles,
+    coupes: trait.coupes,
+    // Le parcours va de l'amont vers l'aval ; la liaison, de son départ à son arrivée.
+    inverse: trait.item.fil.from !== trait.item.a.id,
+    partage: (trait.item.tronc?.membres.length ?? 1) > 1,
+    etiquette: trait.etiquette,
+  }))
+  const ecrits = ecrireTraits(resultat.ecrits, options.coins ?? 'arrondis', troncsDesFils)
+  for (const [id, geometry] of ecrits) geometries.set(id, geometry)
 
   /* ---- Pastilles de division --------------------------------------------------------- */
 
