@@ -58,6 +58,7 @@ import { type Encombrement, type Jonction } from '../lib/traces'
 import type { Routeur } from '../lib/plan'
 import type { EntreesPlan } from '../lib/planDemande'
 import { suiviDuPlan } from '../lib/planSuivi'
+import { pasDuMotif, recetteFond } from '../lib/fonds'
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
@@ -353,6 +354,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   const selectedAnnotations = useDiagram((s) => s.selectedAnnotations)
   const snap = useDiagram((s) => s.snap)
   const showGrid = useDiagram((s) => s.showGrid)
+  const fond = recetteFond(useDiagram((s) => s.fond))
   const showZones = useDiagram((s) => s.showZones)
   const showSites = useDiagram((s) => s.showSites)
   const showClusters = useDiagram((s) => s.showClusters)
@@ -2026,6 +2028,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
 
   const source = connectFrom ? nodeById.get(connectFrom) : undefined
   const gridStep = GRID * view.zoom
+  // Le motif du fond garde un pas lisible à tous les zooms (voir fonds.ts).
+  const pasFond = pasDuMotif(gridStep)
 
   /*
     ── La scène, mémoïsée ──────────────────────────────────────────────────────
@@ -2762,7 +2766,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden bg-slate-50"
+      className="relative h-full w-full overflow-hidden"
+      style={{ background: fond.surface }}
       onDragOver={(event) => event.preventDefault()}
       onDrop={onDrop}
     >
@@ -2776,15 +2781,49 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         style={{ cursor: mode === 'connect' ? 'crosshair' : 'default' }}
       >
         <defs>
-          <pattern
-            id="netschema-grid"
-            width={gridStep}
-            height={gridStep}
-            patternUnits="userSpaceOnUse"
-            patternTransform={`translate(${view.tx % gridStep}, ${view.ty % gridStep})`}
-          >
-            <path d={`M ${gridStep} 0 L 0 0 0 ${gridStep}`} fill="none" stroke="#e2e8f0" strokeWidth={1} />
-          </pattern>
+          {fond.motif === 'quadrille' ? (
+            <pattern
+              id="netschema-grid"
+              width={pasFond * 5}
+              height={pasFond * 5}
+              patternUnits="userSpaceOnUse"
+              patternTransform={`translate(${view.tx % (pasFond * 5)}, ${view.ty % (pasFond * 5)})`}
+            >
+              <path
+                d={[1, 2, 3, 4].map((n) => `M ${n * pasFond} 0 V ${pasFond * 5} M 0 ${n * pasFond} H ${pasFond * 5}`).join(' ')}
+                fill="none"
+                stroke={fond.trait}
+                strokeWidth={1}
+              />
+              <path d={`M ${pasFond * 5} 0 L 0 0 0 ${pasFond * 5}`} fill="none" stroke={fond.fort ?? fond.trait} strokeWidth={1} />
+            </pattern>
+          ) : (
+            <pattern
+              id="netschema-grid"
+              width={pasFond}
+              height={pasFond}
+              patternUnits="userSpaceOnUse"
+              // Décalé d'un demi-pas pour les points et les croix : le repère tombe sur
+              // l'intersection de la grille sans être coupé par le bord du motif.
+              patternTransform={
+                fond.motif === 'lignes'
+                  ? `translate(${view.tx % pasFond}, ${view.ty % pasFond})`
+                  : `translate(${(view.tx % pasFond) - pasFond / 2}, ${(view.ty % pasFond) - pasFond / 2})`
+              }
+            >
+              {fond.motif === 'lignes' && <path d={`M ${pasFond} 0 L 0 0 0 ${pasFond}`} fill="none" stroke={fond.trait} strokeWidth={1} />}
+              {fond.motif === 'points' && <circle cx={pasFond / 2} cy={pasFond / 2} r={1.1} fill={fond.trait} />}
+              {fond.motif === 'croix' && (
+                <path
+                  d={`M ${pasFond / 2 - 3} ${pasFond / 2} h 6 M ${pasFond / 2} ${pasFond / 2 - 3} v 6`}
+                  fill="none"
+                  stroke={fond.trait}
+                  strokeWidth={1}
+                  strokeLinecap="round"
+                />
+              )}
+            </pattern>
+          )}
         </defs>
 
         {showGrid && <rect data-export="false" width="100%" height="100%" fill="url(#netschema-grid)" />}

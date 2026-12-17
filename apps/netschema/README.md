@@ -290,7 +290,8 @@ On donne une adresse — le cœur de réseau, en général. Le serveur lit l'éq
   sous-réseau, VRF, routage OSPF ou BGP ; et sur la fiche : modèle, constructeur, numéro de
   série, adresse d'administration, adresse virtuelle VRRP/HSRP, domaine vPC.
 - **Rien n'est écrasé à l'aveugle** : l'écran montre, champ par champ, ce qui sera créé ou
-  modifié. Une valeur lue remplace l'ancienne, un champ non lu reste tel quel, rien n'est
+  modifié, et **dessine le schéma tel qu'il sera** — en vert ce qui se crée, en bleu ce qui se
+  complète, en gris ce qui ne change pas. Un clic sur un équipement de l'aperçu ouvre sa fiche. Une valeur lue remplace l'ancienne, un champ non lu reste tel quel, rien n'est
   supprimé et les équipements déjà placés ne bougent pas. « Appliquer au schéma » valide ;
   la case « Appliquer sans demander aux prochains relevés » supprime cette étape.
   `Ctrl+Z` annule un relevé appliqué.
@@ -905,6 +906,14 @@ explicitement la couche 3, alors qu'une liaison Ethernet, fibre ou trunk est dé
 `L1+L2` par défaut. Le niveau 3 est désormais **déduit** — adressage documenté, protocole de
 routage, VRF, ou deux extrémités qui routent toutes les deux — et le filtre `L3 — réseau` de
 la liste des couches, qui reste applicable au document lui-même, en profite aussi.
+
+## Fond du plan
+
+Le menu **Affichage** (ou l'onglet Schéma de l'interface classique) propose six fonds :
+**Points** (par défaut), **Quadrillé**, **Repères en croix**, **Papier**, **Brume** et
+**Classique**. C'est un réglage du poste, mémorisé d'une séance à l'autre ; `?fond=papier`
+dans l'adresse le force. En dézoomant, le motif s'espace au lieu de noircir le fond. Les
+exports gardent leur fond blanc, et la case « Grille » masque le motif sans changer la teinte.
 
 ## Styles de liaisons
 

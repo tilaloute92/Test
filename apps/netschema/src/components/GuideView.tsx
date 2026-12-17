@@ -2299,7 +2299,8 @@ deux onduleurs`}</pre>
             équipement, le serveur le lit en SNMP (lecture seule) puis suit ses liaisons LLDP et
             CDP. Seuls les équipements reliés sont interrogés, les plus reliés d'abord ; le seuil
             de liaisons règle jusqu'où aller. L'écran montre champ par champ ce qui change —
-            ports, débits, VLAN, agrégats, adresses, routage — avant « Appliquer au schéma » ; une
+            ports, débits, VLAN, agrégats, adresses, routage — et dessine le schéma tel qu'il sera,
+            avant « Appliquer au schéma » ; une
             case permet d'appliquer sans demander. Un administrateur règle les accès SNMP et le
             périmètre autorisé ; ils ne quittent jamais le serveur.
           </P>

@@ -1,3 +1,4 @@
+import { FONDS, type FondPlan } from '../lib/fonds'
 import { useMemo, useState } from 'react'
 import { Btn, Checkbox, Field, Select, Slider, TextInput } from './ui'
 import { CatalogPanel } from './CatalogPanel'
@@ -1329,6 +1330,8 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
   const setRendu = useDiagram((s) => s.setRendu)
   const setDisplay = useDiagram((s) => s.setDisplay)
   const showGrid = useDiagram((s) => s.showGrid)
+  const fond = useDiagram((s) => s.fond)
+  const setFond = useDiagram((s) => s.setFond)
   const snap = useDiagram((s) => s.snap)
   const showZones = useDiagram((s) => s.showZones)
   const showSites = useDiagram((s) => s.showSites)
@@ -1510,6 +1513,9 @@ export function LayoutForm({ nu = false }: { nu?: boolean } = {}) {
             label="Afficher la minicarte (vue d’ensemble)"
           />
           <Checkbox checked={showGrid} onChange={(v) => setDisplay({ showGrid: v })} label="Afficher la grille" />
+          <Field label="Fond du plan">
+            <Select value={fond} onChange={(value) => setFond(value as FondPlan)} options={FONDS.map((recette) => ({ value: recette.id, label: recette.label }))} />
+          </Field>
           <Checkbox checked={snap} onChange={(v) => setDisplay({ snap: v })} label="Aimanter à la grille" />
         </div>
       </div>

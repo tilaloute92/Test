@@ -1,3 +1,4 @@
+import { FONDS, recetteFond, type FondPlan } from '../../lib/fonds'
 import { useEffect, useRef, useState } from 'react'
 import { COUCHES, DETAILS, filtresActifs, GROUPES_AFFICHAGE, SANS_FILTRE } from '../../lib/affichage'
 import { USAGES_VLAN, usagesVlans } from '../../lib/vlanUsage'
@@ -126,6 +127,25 @@ export function MenuAffichage() {
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="mt-3 border-t border-slate-100 pt-2.5">
+            <label htmlFor="affichage-fond" className="block pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Fond du plan
+            </label>
+            <select
+              id="affichage-fond"
+              value={etat.fond}
+              onChange={(event) => etat.setFond(event.target.value as FondPlan)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] text-slate-800 outline-none focus:border-blue-400"
+            >
+              {FONDS.map((recette) => (
+                <option key={recette.id} value={recette.id}>
+                  {recette.label}
+                </option>
+              ))}
+            </select>
+            <p className="pt-1 text-[11.5px] leading-snug text-slate-500">{recetteFond(etat.fond).resume}</p>
           </div>
 
           {GROUPES_AFFICHAGE.map((groupe) => (

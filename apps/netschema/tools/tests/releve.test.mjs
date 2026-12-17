@@ -138,3 +138,25 @@ describe('relevé : petits outils', () => {
     assert.deepEqual([reseauDe('10.20.255.1/30'), reseauDe('10.20.120.77/24'), reseauDe('pas une adresse')], ['10.20.255.0/30', '10.20.120.0/24', undefined])
   })
 })
+
+describe('relevé : placement des nouveaux équipements', () => {
+  it('ne pose jamais un nouvel équipement sur un équipement déjà placé', () => {
+    const schema = {
+      title: 'Placé',
+      nodes: [
+        { id: 'c', kind: 'core-switch', name: 'Coeur-SG', x: 400, y: 100 },
+        // Déjà là, exactement où l'éventail poserait le premier voisin.
+        { id: 'g', kind: 'server', name: 'Gêneur', x: 400, y: 250 },
+        { id: 'h', kind: 'server', name: 'Gêneur 2', x: 560, y: 260 },
+      ],
+      links: [],
+    }
+    const pose = appliquer(schema, planifier(schema, RELEVE))
+    for (const a of pose.nodes) {
+      for (const b of pose.nodes) {
+        if (a.id < b.id) assert.ok(Math.abs(a.x - b.x) >= 160 || Math.abs(a.y - b.y) >= 90, `${a.name} recouvre ${b.name}`)
+      }
+    }
+    assert.deepEqual([pose.nodes[1].x, pose.nodes[1].y], [400, 250], 'l\'existant ne bouge pas')
+  })
+})

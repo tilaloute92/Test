@@ -317,12 +317,16 @@ export function appliquer(diagram: Diagram, plan: PlanReleve): Diagram {
           suivant.push(noeud)
           continue
         }
-        const rang = enfants.get(parent.id) ?? 0
+        // En éventail sous le parent : 0, +1, −1, +2, −2… en sautant les places déjà prises,
+        // pour ne jamais poser un équipement sur un autre.
+        let rang = enfants.get(parent.id) ?? 0
+        const y = parent.y + 150
+        const place = (r: number) => parent.x + (r === 0 ? 0 : (r % 2 === 1 ? 1 : -1) * Math.ceil(r / 2)) * 170
+        const prise = (x: number) => [...places.values()].some((autre) => Math.abs(autre.x - x) < 160 && Math.abs(autre.y - y) < 90)
+        while (rang < 400 && prise(place(rang))) rang += 1
         enfants.set(parent.id, rang + 1)
-        // En éventail sous le parent : 0, +1, −1, +2, −2…
-        const pas = rang === 0 ? 0 : (rang % 2 === 1 ? 1 : -1) * Math.ceil(rang / 2)
-        noeud.x = parent.x + pas * 170
-        noeud.y = parent.y + 150
+        noeud.x = place(rang)
+        noeud.y = y
         places.set(noeud.id, noeud)
       }
       if (suivant.length === reste.length) {

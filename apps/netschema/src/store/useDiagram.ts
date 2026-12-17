@@ -1,3 +1,4 @@
+import { FOND_PAR_DEFAUT, lireFond, type FondPlan } from '../lib/fonds'
 import { create } from 'zustand'
 import { autoLayout, diagramBounds, layerBands } from '../lib/layout'
 import { deviceMeta, findDevice, findDeviceScored, LINKS, ROLES , rankOf } from '../lib/catalog'
@@ -214,6 +215,19 @@ function apparenceInitiale(): Apparence {
   }
   reglerApparence(choix)
   return choix
+}
+
+const CLE_FOND = 'netschema:fond'
+
+/** Le fond du plan à l'ouverture : ce que dit l'adresse (`?fond=papier`), sinon le dernier choix. */
+function fondInitial(): FondPlan {
+  try {
+    const adresse = typeof location !== 'undefined' ? lireFond(new URLSearchParams(location.search).get('fond')) : null
+    const memoire = typeof localStorage !== 'undefined' ? lireFond(localStorage.getItem(CLE_FOND)) : null
+    return adresse ?? memoire ?? FOND_PAR_DEFAUT
+  } catch {
+    return FOND_PAR_DEFAUT
+  }
 }
 
 const CLE_RENDU = 'netschema:rendu'
@@ -570,6 +584,9 @@ interface DiagramStore {
   /** Style de tracé des liaisons (voir rendu.ts) : un réglage du poste, pas du document. */
   rendu: StyleRendu
   setRendu: (rendu: StyleRendu) => void
+  /** Fond du plan (voir fonds.ts) : un réglage du poste, pas du document. */
+  fond: FondPlan
+  setFond: (fond: FondPlan) => void
   /** Fiche d'équipement ouverte (nouvelle interface) : l'équipement, et la page qui le porte. */
   ficheOuverte: { page: number; id: string } | null
   ouvrirFiche: (id: string, page?: number) => void
@@ -2039,6 +2056,15 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
     // Le réglage du tracé d'abord : le plan se redessine dès que l'état change.
     reglerApparence(apparence)
     set({ apparence })
+  },
+  fond: fondInitial(),
+  setFond: (fond) => {
+    try {
+      localStorage.setItem(CLE_FOND, fond)
+    } catch {
+      // Stockage indisponible : le choix vaut pour la séance.
+    }
+    set({ fond })
   },
   rendu: RENDU_INITIAL,
   setRendu: (rendu) => {

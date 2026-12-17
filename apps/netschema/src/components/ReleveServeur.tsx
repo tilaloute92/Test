@@ -1,3 +1,4 @@
+import { ApercuReleve } from './ApercuReleve'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Btn } from './ui'
 import * as api from '../lib/api'
@@ -124,6 +125,7 @@ export function ReleveServeur() {
   const mode = useSession((s) => s.mode)
   const user = useSession((s) => s.user)
   const diagram = useDiagram((s) => s.diagram)
+  const layout = useDiagram((s) => s.layout)
   const notify = useDiagram((s) => s.notify)
   const setAppView = useDiagram((s) => s.setAppView)
   const [reglages, setReglages] = useState<api.ReglagesSnmp | null>(null)
@@ -348,6 +350,20 @@ export function ReleveServeur() {
             </label>
           </div>
           {rienAChanger && <p className="pt-2 text-[12px] text-slate-500">Le schéma dit déjà tout ce que le relevé a lu.</p>}
+          {!rienAChanger && (
+            <div className="pt-3">
+              <ApercuReleve
+                diagram={diagram}
+                plan={plan}
+                layout={layout}
+                choisi={ligneChoisie?.nom}
+                onChoisir={(nom) => {
+                  const ligne = releve.lignes.find((l) => l.nom.toLowerCase() === nom.toLowerCase())
+                  if (ligne) setChoisie(ligne.cle)
+                }}
+              />
+            </div>
+          )}
 
           {ligneChoisie && (
             <div className="grid gap-3 pt-4 lg:grid-cols-2">
