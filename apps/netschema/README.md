@@ -607,6 +607,11 @@ ce qui s'affiche **et** comment c'est dessiné.
 | Modifiable | Oui | Oui | **Non — c'est une lecture** | Oui |
 | Traits | Épais | Fins | Moyens | Très épais |
 
+En vue Technique, avec un style rangé, les étiquettes restent **contre leur trait** : le port
+s'écrit à la sortie de chaque équipement, et ce que les deux bouts auraient écrit à l'identique
+— la liste des VLAN d'un trunk, son agrégat — s'écrit **une seule fois**, au milieu de la
+liaison. Deux bouts qui diffèrent (rôle STP, VLAN filtrés d'un côté) gardent chacun leur texte.
+
 Le mode **Logique** ouvre trois lectures, détaillées plus bas. Les cases d'affichage restent
 modifiables après coup : le mode donne le point de départ, pas une prison. À la voix :
 « mode présentation », « vue technique », « mode architecture », « vue logique ».

@@ -326,3 +326,28 @@ describe('étiquettes posées le long de leur trait', () => {
     assert.equal(couperEnDeux('Fibre'), null)
   })
 })
+
+describe('ce que les deux bouts d’une liaison ont en commun', () => {
+  const trunk = { id: 'l', from: 'a', to: 'b', kind: 'ethernet', portA: 'Eth1/25', portB: 'Eth1/1', mode: 'trunk', vlans: '10,20,30', lag: 'Po21' }
+
+  it('ne s’écrit qu’une fois quand les deux bouts disent la même chose', async () => {
+    const { resumeCommunDesBouts, linkEndLabels } = await import('../../src/lib/osi.ts')
+    const commun = resumeCommunDesBouts(trunk, 'all', true)
+    assert.match(commun, /^T 10,20,30/)
+    assert.match(commun, /Po21/)
+    // C'est bien la ligne que chaque bout aurait écrite sous son port.
+    const bouts = linkEndLabels(trunk, 'all', true)
+    assert.deepEqual(bouts.a, ['Eth1/25', commun])
+    assert.deepEqual(bouts.b, ['Eth1/1', commun])
+    assert.equal(resumeCommunDesBouts(trunk, 'l2'), commun)
+  })
+
+  it('reste à chaque bout quand ils diffèrent, et hors des vues qui documentent les ports', async () => {
+    const { resumeCommunDesBouts } = await import('../../src/lib/osi.ts')
+    assert.equal(resumeCommunDesBouts({ ...trunk, stpA: 'root', stpB: 'blocking' }, 'all', true), '')
+    assert.equal(resumeCommunDesBouts({ ...trunk, vlansB: '10,20' }, 'all', true), '')
+    assert.equal(resumeCommunDesBouts(trunk, 'all', false), '')
+    assert.equal(resumeCommunDesBouts(trunk, 'l3', true), '')
+    assert.equal(resumeCommunDesBouts({ id: 'l', from: 'a', to: 'b', kind: 'ethernet', portA: 'Gi0/1' }, 'all', true), '')
+  })
+})

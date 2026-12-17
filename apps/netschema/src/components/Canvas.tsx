@@ -22,7 +22,7 @@ import { deriveDiagram, groupMembers, type DisplayNode } from '../lib/derive'
 import { textesNoeud } from '../lib/textesNoeud'
 import { setDiagramSvg } from '../lib/exportRegistry'
 import { readProjectFile } from '../lib/storage'
-import { linkColorFor, linkEndLabels, linkLabelFor } from '../lib/osi'
+import { linkColorFor, linkEndLabels, linkLabelFor, resumeCommunDesBouts } from '../lib/osi'
 import { crossingCount, linkCrossings, overlappingPairs, type Crossing } from '../lib/crossings'
 import { modeStyle } from '../lib/viewModes'
 import { analyseImpact, COULEURS_IMPACT } from '../lib/impact'
@@ -102,6 +102,28 @@ function tronconsPropres(geometry: LinkGeometry, retrait: number): { de: Point; 
   return points.slice(0, -1).flatMap((de, index) =>
     raccourcir(de, points[index + 1], index > 0 ? retrait : 0, index < points.length - 2 ? retrait : 0),
   )
+}
+
+/**
+ * Tronçons droits de la moitié d'un tracé qui part d'un de ses bouts : c'est là que se pose ce
+ * qui appartient à ce bout — son port —, du plus près de l'équipement au plus loin, sans jamais
+ * passer du côté de l'autre.
+ */
+function tronconsDuBout(points: Point[], depuisLaFin: boolean, retrait: number): { de: Point; a: Point }[] {
+  const chemin = depuisLaFin ? [...points].reverse() : points
+  let reste = pathLength(chemin) / 2
+  const troncons: { de: Point; a: Point }[] = []
+  for (let i = 0; i < chemin.length - 1 && reste > 0.5; i += 1) {
+    const de = chemin[i]
+    const longueur = Math.hypot(chemin[i + 1].x - de.x, chemin[i + 1].y - de.y)
+    if (longueur < 0.5) continue
+    const part = Math.min(1, reste / longueur)
+    const a = { x: de.x + (chemin[i + 1].x - de.x) * part, y: de.y + (chemin[i + 1].y - de.y) * part }
+    // Au départ, un peu d'air sous l'équipement ; à un coin, le retrait du style.
+    troncons.push(...raccourcir(de, a, i > 0 ? retrait : 4, part < 1 ? 0 : retrait))
+    reste -= longueur
+  }
+  return troncons
 }
 
 /**
@@ -1483,14 +1505,23 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
 
     // Chaque mode montre ce qu'on vient y chercher : l'architecture, le débit ; la
     // documentation, les ports des deux bouts ; la présentation, rien du tout.
+    /*
+      Tracés rangés : ce que les deux bouts écriraient à l'identique — la liste des VLAN d'un
+      trunk, son agrégat — s'écrit une fois, au milieu. Aux bouts ne reste que le port : une
+      étiquette courte, qui tient contre son trait au lieu de s'empiler autour de l'équipement.
+    */
+    const communDe = (link: NetLink): string =>
+      tracesRanges && style.linkLabels && (style.endLabels || osi !== 'all')
+        ? resumeCommunDesBouts(link, osi, style.endLabels, filtreEtiquettes)
+        : ''
     const milieuDe = (link: NetLink): string => {
       if (!style.linkLabels) return ''
       const brins = regroupes?.brins.get(link.id)
       if (brins && brins.length > 1) return libelleFaisceau(brins, { debits: showSpeeds, agregats: showLags })
-      return (
+      const propre =
         linkLabelFor(link, osi, filtreEtiquettes) ||
         (style.labelAlways ? [link.label, showSpeeds ? link.speed : undefined].filter(Boolean).join(' · ') : '')
-      )
+      return [propre, communDe(link)].filter(Boolean).join(' · ')
     }
 
     /*
@@ -1537,6 +1568,11 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         style.endLabels || osi !== 'all'
           ? linkEndLabels(link, osi, style.endLabels, filtreEtiquettes)
           : {}
+      const commun = communDe(link)
+      if (commun) {
+        ends.a = ends.a?.filter((ligne) => ligne !== commun)
+        ends.b = ends.b?.filter((ligne) => ligne !== commun)
+      }
       const entries: { which: 'mid' | 'a' | 'b'; lines: string[]; manual?: { dx: number; dy: number } }[] = []
       if (middle) entries.push({ which: 'mid', lines: [middle], manual: link.labelOffset })
       if (ends.a && ends.a.length > 0) entries.push({ which: 'a', lines: ends.a, manual: link.labelOffsetA })
@@ -1551,9 +1587,10 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
             : []
         const commun = [...partage].sort((p, q) => Math.hypot(q.a.x - q.de.x, q.a.y - q.de.y) - Math.hypot(p.a.x - p.de.x, p.a.y - p.de.y))[0]
         // Tracés rangés : l'étiquette glisse le long de son propre trait, collée à lui.
-        const troncons =
-          !tracesRanges || entry.which !== 'mid'
-            ? undefined
+        const troncons = !tracesRanges
+          ? undefined
+          : entry.which !== 'mid'
+            ? tronconsDuBout(geometry.points, entry.which === 'b', retraitCoins)
             : partage.length > 0
               ? [...partage, ...tronconsPropres(geometry, retraitCoins)]
               : tronconsPropres(geometry, retraitCoins)
@@ -1561,7 +1598,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
           Deux voisins reliés d'un trait droit : ce qui se voit du trait va d'une silhouette à
           l'autre, un peu plus loin que le cadre d'accroche où le tracé s'arrête.
         */
-        if (troncons && troncons.length === 1 && geometry.points.length === 2 && apparence === 'symboles') {
+        if (troncons && entry.which === 'mid' && troncons.length === 1 && geometry.points.length === 2 && apparence === 'symboles') {
           const [{ de, a }] = troncons
           const plat = Math.abs(de.y - a.y) < 0.5
           const allonge = (id: string) => {

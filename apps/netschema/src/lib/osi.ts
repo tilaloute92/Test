@@ -400,6 +400,23 @@ export function linkEndLabels(
   return {}
 }
 
+/**
+ * Ce que les deux bouts d'une liaison écrivent à l'identique sous leur port : le plus souvent
+ * la liste des VLAN d'un trunk et son agrégat. L'écrire deux fois double le texte du plan sans
+ * rien apprendre ; on peut l'écrire une seule fois, au milieu du trait, et ne laisser aux bouts
+ * que ce qui leur est propre. Vide quand les deux bouts diffèrent ou n'ont rien à dire.
+ */
+export function resumeCommunDesBouts(
+  link: NetLink,
+  view: OsiView,
+  complet = false,
+  filtre: FiltreEtiquettes = TOUTES_ETIQUETTES,
+): string {
+  if (view !== 'l2' && !(view === 'all' && complet)) return ''
+  const a = l2Summary(linkEnd(link, 'a'), filtre)
+  return a !== '' && a === l2Summary(linkEnd(link, 'b'), filtre) ? a : ''
+}
+
 /** Vrai si la liaison porte au moins une information à afficher à ses extrémités. */
 export function hasEndLabels(
   link: NetLink,

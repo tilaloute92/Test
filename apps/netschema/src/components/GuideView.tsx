@@ -542,7 +542,7 @@ deux onduleurs`}</pre>
               },
               {
                 title: 'Technique',
-                text: 'La documentation d’exploitation. Boîtes blanches et compactes portant adresse, modèle et numéro de série ; ports, VLAN, agrégat et rôle STP aux deux bouts de chaque liaison ; cadres de groupes effacés pour laisser lire les textes.',
+                text: 'La documentation d’exploitation. Boîtes blanches et compactes portant adresse, modèle et numéro de série ; le port à chaque bout de liaison, VLAN et agrégat écrits une fois au milieu quand les deux bouts disent la même chose ; cadres de groupes effacés pour laisser lire les textes.',
               },
               {
                 title: 'Logique',
