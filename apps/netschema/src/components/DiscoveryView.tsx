@@ -4,6 +4,8 @@ import { deviceMeta } from '../lib/catalog'
 import { detectFormat, FORMAT_LABELS, parseDiscovery, type DiscoveryResult } from '../lib/discovery'
 import { DeviceIcon } from '../lib/icons'
 import { useDiagram } from '../store/useDiagram'
+import { useSession } from '../store/useSession'
+import { ReleveServeur } from './ReleveServeur'
 
 const EXAMPLE = `SW-CORE-01#show lldp neighbors detail
 ------------------------------------------------
@@ -47,6 +49,8 @@ export function DiscoveryView() {
   const [text, setText] = useState('')
   const [localName, setLocalName] = useState('')
   const [result, setResult] = useState<DiscoveryResult | null>(null)
+  // Avec un serveur, le relevé par adresse IP est la voie normale ; sans lui, on colle un relevé.
+  const [onglet, setOnglet] = useState<'serveur' | 'colle'>(() => (useSession.getState().mode === 'server' ? 'serveur' : 'colle'))
 
   const format = useMemo(() => (text.trim() ? detectFormat(text) : null), [text])
 
@@ -78,14 +82,37 @@ export function DiscoveryView() {
         <header>
           <h1 className="text-[15px] font-semibold text-slate-800">Découverte réseau</h1>
           <p className="max-w-3xl pt-1 text-[12px] leading-relaxed text-slate-500">
+            {onglet === 'serveur' ? (<>
+              Donnez une adresse IP : le serveur interroge l’équipement en SNMP, en lecture seule, puis suit
+              ses liaisons de proche en proche. Les fiches, les interfaces et les liaisons lues complètent le
+              schéma sans écraser ce que vous avez saisi à la main.
+            </>) : (<>
             Collez un relevé d’équipement, déposez les fichiers produits par le collecteur, ou
             l’export d’un outil de supervision — Cisco Prime, WhatsUp Gold.
             L’application reconnaît le format, en déduit les équipements et, quand la source le
             permet, les liaisons — puis fusionne le tout dans le schéma sans écraser ce que vous
             avez saisi à la main.
+            </>)}
           </p>
         </header>
 
+        <div role="tablist" aria-label="Façon de relever" className="flex gap-1">
+          {([['serveur', 'Relevé par adresse IP'], ['colle', 'Relevé collé']] as const).map(([id, titre]) => (
+            <button
+              key={id}
+              role="tab"
+              type="button"
+              aria-selected={onglet === id}
+              onClick={() => setOnglet(id)}
+              className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${onglet === id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+            >
+              {titre}
+            </button>
+          ))}
+        </div>
+
+        {onglet === 'serveur' && <ReleveServeur />}
+        {onglet === 'colle' && (<>
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-64">
             <Field label="Équipement interrogé (pour un relevé LLDP/CDP)">
@@ -199,8 +226,10 @@ export function DiscoveryView() {
             </div>
           </section>
         )}
+        </>)}
       </main>
 
+      {onglet === 'colle' && (
       <aside className="w-80 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4 text-[12px] leading-relaxed text-slate-600">
         <h2 className="pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
           Comment collecter
@@ -255,6 +284,7 @@ arp -a`}
           ouvrable directement depuis le schéma.
         </p>
       </aside>
+      )}
     </div>
   )
 }

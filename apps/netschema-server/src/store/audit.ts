@@ -22,6 +22,8 @@ export type AuditEvent =
   | 'schema-modifie'
   | 'schema-supprime'
   | 'compte-modifie'
+  | 'snmp-reglages'
+  | 'releve-lance'
 
 /** Taille au-delà de laquelle le journal tourne, et nombre de générations gardées. */
 const MAX_BYTES = 5 * 1024 * 1024

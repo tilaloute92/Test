@@ -24,6 +24,8 @@ import { AuditLog } from './store/audit.ts'
 import { DiagramStore, checkDiagram } from './store/diagrams.ts'
 import { version as versionDe } from './store/files.ts'
 import type { Revocations } from './store/revocations.ts'
+import { ReglagesSnmp } from './store/snmp.ts'
+import { Releves, dansPerimetre, sondeSnmp, type Sonde } from './snmp/releve.ts'
 
 /**
  * Application web et API.
@@ -54,6 +56,10 @@ export interface Services {
   diagrams: DiagramStore
   audit: AuditLog
   revocations: Revocations
+  /** Réglages du relevé SNMP ; créés dans le dossier de données s'ils ne sont pas fournis. */
+  snmp?: ReglagesSnmp
+  /** Remplace l'interrogation réelle des équipements — pour les essais. */
+  sonde?: Sonde
 }
 
 function clientIp(req: Request): string {
@@ -62,6 +68,8 @@ function clientIp(req: Request): string {
 
 export function createApp(services: Services) {
   const { config, users, diagrams, audit, revocations } = services
+  const snmp = services.snmp ?? new ReglagesSnmp(config.dataDir)
+  const releves = new Releves()
   const app = express()
 
   // Derrière IIS/ARR, l'adresse réelle du client est dans X-Forwarded-For : sans cette
@@ -547,6 +555,81 @@ export function createApp(services: Services) {
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Suppression refusée.' })
     }
+  })
+
+  // ── Relevé SNMP ────────────────────────────────────────────────────────────
+  //
+  // Les accès et le périmètre se règlent entre administrateurs ; un éditeur lance un relevé
+  // avec ce qui a été réglé, sans jamais voir un secret.
+  api.get('/snmp/reglages', requireAuth, requireRole('editeur'), (_req, res) => {
+    res.json({ acces: snmp.visibles(), perimetre: snmp.perimetre(), port: config.snmpPort })
+  })
+
+  api.put('/snmp/reglages', requireAuth, requireRole('admin'), (req, res) => {
+    const pose = snmp.remplacer(req.body)
+    if (!pose.ok) {
+      res.status(400).json({ error: pose.error })
+      return
+    }
+    // Le journal dit qui a changé quoi — noms et réseaux, jamais un secret.
+    audit.write('snmp-reglages', {
+      username: req.user!.username, ip: clientIp(req),
+      acces: snmp.visibles().map((a) => a.nom).join(', '), perimetre: snmp.perimetre().join(', '),
+    })
+    res.json({ acces: snmp.visibles(), perimetre: snmp.perimetre(), port: config.snmpPort })
+  })
+
+  api.post('/releves', requireAuth, requireRole('editeur'), (req, res) => {
+    const { departs, seuil, acces } = (req.body ?? {}) as { departs?: unknown; seuil?: unknown; acces?: unknown }
+    const perimetre = snmp.perimetre()
+    if (!Array.isArray(departs) || departs.length === 0 || departs.length > 50 || departs.some((d) => typeof d !== 'string')) {
+      res.status(400).json({ error: 'Donnez de une à cinquante adresses de départ.' })
+      return
+    }
+    const adresses = [...new Set((departs as string[]).map((d) => d.trim()))]
+    const dehors = adresses.find((adresse) => !dansPerimetre(adresse, perimetre))
+    if (dehors !== undefined) {
+      res.status(400).json({
+        error: perimetre.length === 0
+          ? "Aucun réseau n'est autorisé pour le relevé. Un administrateur doit d'abord régler le périmètre."
+          : `« ${dehors.slice(0, 40)} » n'est pas une adresse IPv4 du périmètre autorisé (${perimetre.join(', ')}).`,
+      })
+      return
+    }
+    const choisis = snmp.pourReleve(Array.isArray(acces) ? acces.filter((a): a is string => typeof a === 'string') : undefined)
+    if (choisis.length === 0) {
+      res.status(400).json({ error: "Aucun accès SNMP n'est enregistré. Un administrateur doit d'abord en ajouter un." })
+      return
+    }
+    if (releves.enCours()) {
+      res.status(409).json({ error: 'Un relevé est déjà en cours. Attendez sa fin ou arrêtez-le.' })
+      return
+    }
+    const palier = Math.min(16, Math.max(1, Math.floor(Number(seuil)) || 1))
+    const sonde = services.sonde ?? sondeSnmp(choisis, { port: config.snmpPort })
+    const releve = releves.lancer({ departs: adresses, seuil: palier, perimetre, maxEquipements: config.snmpMaxEquipements }, sonde, req.user!.username)
+    audit.write('releve-lance', { username: req.user!.username, ip: clientIp(req), departs: adresses.join(', '), seuil: palier })
+    res.status(202).json({ id: releve.id })
+  })
+
+  api.get('/releves/:id', requireAuth, requireRole('editeur'), (req, res) => {
+    const releve = releves.lire(String(req.params.id))
+    // Un relevé décrit le réseau : seul celui qui l'a lancé, ou un administrateur, le lit.
+    if (!releve || (releve.par !== req.user!.username && req.user!.role !== 'admin')) {
+      res.status(404).json({ error: 'Relevé introuvable ou expiré.' })
+      return
+    }
+    res.json(releve)
+  })
+
+  api.delete('/releves/:id', requireAuth, requireRole('editeur'), (req, res) => {
+    const releve = releves.lire(String(req.params.id))
+    if (!releve || (releve.par !== req.user!.username && req.user!.role !== 'admin')) {
+      res.status(404).json({ error: 'Relevé introuvable ou expiré.' })
+      return
+    }
+    releves.annuler(releve.id)
+    res.json({ ok: true })
   })
 
   api.use((_req, res) => {

@@ -271,8 +271,40 @@ Toute duplication, quelle qu'en soit l'ampleur, s'annule d'un seul `Ctrl+Z`.
 
 ## Découverte réseau
 
-Un navigateur ne peut ni envoyer un ping, ni interroger un équipement en SNMP : la collecte
-se fait donc hors de l'application, et le module **Découverte** interprète les relevés.
+Un navigateur ne peut ni envoyer un ping, ni interroger un équipement en SNMP. Deux voies :
+avec le serveur NetSchema, c'est lui qui interroge (**Relevé par adresse IP**) ; sans serveur,
+la collecte se fait hors de l'application et le module interprète les relevés (**Relevé collé**).
+
+### Relevé par adresse IP (SNMP, avec le serveur)
+
+On donne une adresse — le cœur de réseau, en général. Le serveur lit l'équipement en SNMP,
+**en lecture seule**, puis suit ses liaisons LLDP et CDP de proche en proche.
+
+- **Seuls les équipements reliés sont interrogés**, les plus reliés d'abord. Le seuil
+  « Interroger un voisin à partir de *n* liaisons » règle jusqu'où aller : à 1, tout ce qui est
+  relié est lu ; à 2 et plus, un équipement relié par moins de *n* liaisons est posé sur le
+  schéma d'après ce que son voisin annonce, sans être lu. Pour connaître le nombre de liaisons
+  d'un voisin, le serveur lui pose une seule question courte (sa liste de voisins).
+- **Tout ce que l'interface d'un équipement réseau porte dans l'application est repris** :
+  port, débit, MTU, mode accès ou trunk, VLAN portés et natif, agrégat, adresse et
+  sous-réseau, VRF, routage OSPF ou BGP ; et sur la fiche : modèle, constructeur, numéro de
+  série, adresse d'administration, adresse virtuelle VRRP/HSRP, domaine vPC.
+- **Rien n'est écrasé à l'aveugle** : l'écran montre, champ par champ, ce qui sera créé ou
+  modifié. Une valeur lue remplace l'ancienne, un champ non lu reste tel quel, rien n'est
+  supprimé et les équipements déjà placés ne bougent pas. « Appliquer au schéma » valide ;
+  la case « Appliquer sans demander aux prochains relevés » supprime cette étape.
+  `Ctrl+Z` annule un relevé appliqué.
+- Les champs que le SNMP ne donne pas (site, zone, baie, rôle STP, mode LACP, type de
+  câble) sont listés « à saisir ».
+
+Les accès (communauté SNMPv2c, ou utilisateur SNMPv3 avec authentification MD5, SHA-1 ou
+SHA-256 et chiffrement AES-128) et le **périmètre autorisé** se règlent par un administrateur
+dans « Régler les accès… ». Ils restent sur le serveur : ni le navigateur, ni les schémas, ni
+le journal ne les voient. Aucune requête ne part hors du périmètre. Les éditeurs lancent les
+relevés, les lecteurs non.
+
+Les équipements doivent annoncer leurs voisins (LLDP ou CDP actifs) et le serveur doit
+pouvoir les joindre en UDP 161.
 
 ### Coller un relevé
 

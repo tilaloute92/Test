@@ -160,6 +160,10 @@ export interface Config {
    * qui les parcourt tous.
    */
   maxDiagrams: number
+  /** Port UDP interrogé par le relevé SNMP (161, sauf banc d'essai). */
+  snmpPort: number
+  /** Nombre d'équipements qu'un même relevé peut interroger. */
+  snmpMaxEquipements: number
 }
 
 /**
@@ -233,5 +237,7 @@ export function loadConfig(): Config {
     lockAfterFailures: envNumber('NETSCHEMA_LOCK_AFTER_FAILURES', 10),
     lockMinutes: envNumber('NETSCHEMA_LOCK_MINUTES', 15),
     maxDiagrams: Math.max(1, Math.floor(envNumber('NETSCHEMA_MAX_DIAGRAMS', 500))),
+    snmpPort: Math.min(65535, Math.max(1, Math.floor(envNumber('NETSCHEMA_SNMP_PORT', 161)))),
+    snmpMaxEquipements: Math.min(2000, Math.max(1, Math.floor(envNumber('NETSCHEMA_SNMP_MAX_EQUIPEMENTS', 200)))),
   }
 }

@@ -120,6 +120,18 @@ function safeKind(kind: string | undefined, fallback = 'server'): string {
   return kind && hasDevice(kind) ? kind : fallback
 }
 
+/**
+ * Type d'équipement le plus plausible d'après ce qu'un équipement dit de lui-même (modèle,
+ * système) et, à défaut, d'après les capacités qu'il annonce à ses voisins.
+ */
+export function devinerType(texte?: string, capacites?: string): string {
+  const parTexte = kindFromText(texte)
+  if (parTexte) return safeKind(parTexte)
+  // Un commutateur de niveau 3 annonce « bridge router » : c'est d'abord un commutateur.
+  if (capacites && /bridge/i.test(capacites)) return 'switch'
+  return safeKind(kindFromCapabilities(capacites))
+}
+
 // ─── Fabrique d'équipements ──────────────────────────────────────────────────
 
 class NodeBuilder {

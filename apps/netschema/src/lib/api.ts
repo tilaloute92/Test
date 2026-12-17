@@ -1,4 +1,5 @@
 import type { Diagram } from '../types'
+import type { Releve } from './releve'
 
 /**
  * Client de l'API NetSchema.
@@ -13,6 +14,7 @@ import type { Diagram } from '../types'
  * Le mode est déduit au démarrage d'un seul appel : inutile de configurer quoi que ce soit
  * côté client.
  */
+
 
 export type Role = 'lecteur' | 'editeur' | 'admin'
 
@@ -234,6 +236,55 @@ export async function saveDiagram(
 
 export async function deleteDiagram(id: string): Promise<void> {
   await request(`/diagrams/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+// ─── Relevé SNMP ─────────────────────────────────────────────────────────────
+
+export interface AccesSnmpVisible {
+  id: string
+  nom: string
+  version: '2c' | '3'
+  utilisateur?: string
+  authAlgo?: 'md5' | 'sha1' | 'sha256'
+  niveau: string
+}
+
+export interface ReglagesSnmp {
+  acces: AccesSnmpVisible[]
+  perimetre: string[]
+  port: number
+}
+
+/** Un accès tel que l'écran le renvoie : un secret absent veut dire « garder celui en place ». */
+export interface AccesSnmpSaisi {
+  id?: string
+  nom: string
+  version: '2c' | '3'
+  communaute?: string
+  utilisateur?: string
+  authAlgo?: 'md5' | 'sha1' | 'sha256'
+  authSecret?: string | null
+  chiffrementSecret?: string | null
+}
+
+export async function lireReglagesSnmp(): Promise<ReglagesSnmp> {
+  return request<ReglagesSnmp>('/snmp/reglages')
+}
+
+export async function poserReglagesSnmp(reglages: { acces: AccesSnmpSaisi[]; perimetre: string[] }): Promise<ReglagesSnmp> {
+  return request<ReglagesSnmp>('/snmp/reglages', { method: 'PUT', body: JSON.stringify(reglages) })
+}
+
+export async function lancerReleve(departs: string[], seuil: number): Promise<string> {
+  return (await request<{ id: string }>('/releves', { method: 'POST', body: JSON.stringify({ departs, seuil }) })).id
+}
+
+export async function lireReleve(id: string): Promise<Releve> {
+  return request<Releve>(`/releves/${encodeURIComponent(id)}`)
+}
+
+export async function arreterReleve(id: string): Promise<void> {
+  await request(`/releves/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 export { CSRF_COOKIE }

@@ -2291,12 +2291,21 @@ deux onduleurs`}</pre>
     {
       id: 'decouverte',
       title: 'Découverte du réseau',
-      keywords: 'decouverte lldp cdp arp nmap snmp collecteur scan sonde cartographie fusion',
+      keywords: 'decouverte lldp cdp arp nmap snmp snmpv3 communaute releve adresse ip interroger api interfaces perimetre collecteur scan sonde cartographie fusion',
       body: (
         <>
           <P>
-            Un navigateur ne peut ni envoyer un ping ni interroger en SNMP : la collecte se fait
-            donc à côté, puis le relevé est interprété ici.
+            Avec le serveur, l'onglet « Relevé par adresse IP » suffit : donnez l'adresse d'un
+            équipement, le serveur le lit en SNMP (lecture seule) puis suit ses liaisons LLDP et
+            CDP. Seuls les équipements reliés sont interrogés, les plus reliés d'abord ; le seuil
+            de liaisons règle jusqu'où aller. L'écran montre champ par champ ce qui change —
+            ports, débits, VLAN, agrégats, adresses, routage — avant « Appliquer au schéma » ; une
+            case permet d'appliquer sans demander. Un administrateur règle les accès SNMP et le
+            périmètre autorisé ; ils ne quittent jamais le serveur.
+          </P>
+          <P>
+            Sans serveur, un navigateur ne peut ni envoyer un ping ni interroger en SNMP : la
+            collecte se fait à côté, puis le relevé est interprété dans l'onglet « Relevé collé ».
           </P>
           <ol className="flex flex-col gap-2">
             <Step n={1}>

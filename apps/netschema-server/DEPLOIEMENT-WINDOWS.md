@@ -461,6 +461,8 @@ relu à chaque démarrage du service : **toute modification demande un redémarr
 | `NETSCHEMA_LOCK_MINUTES` | `15` | Durée du blocage |
 | `NETSCHEMA_MAX_BODY_BYTES` | `8388608` (8 Mo) | Taille maximale d'un schéma envoyé |
 | `NETSCHEMA_MAX_DIAGRAMS` | `500` | Nombre de schémas que le serveur accepte de porter |
+| `NETSCHEMA_SNMP_PORT` | `161` | Port UDP sur lequel les équipements répondent en SNMP |
+| `NETSCHEMA_SNMP_MAX_EQUIPEMENTS` | `200` | Nombre d'équipements qu'un relevé peut interroger (2000 au plus) |
 
 Le secret de session n'a pas à être inventé : s'il est absent, le service en tire un au hasard
 au premier démarrage et le conserve dans `session-secret.key` (lisible par lui seul).
@@ -649,6 +651,20 @@ une suppression — c'est le moment où l'on en a le plus besoin.
 **La sauvegarde** protège d'autre chose : le disque qui lâche, le rançongiciel, la machine
 perdue. Elle doit donc sortir du serveur. L'historique ne la remplace pas, puisqu'il vit
 dans le même dossier.
+
+### Relevé SNMP : ce qu'il faut ouvrir et protéger
+
+Le relevé par adresse IP part **du serveur** : c'est lui qui doit joindre les équipements en
+**UDP 161**, et eux qui doivent l'accepter (liste d'accès SNMP des commutateurs, pare-feu
+entre le serveur et le réseau d'administration). Aucun port n'est à ouvrir vers le serveur.
+Les équipements doivent annoncer leurs voisins en LLDP ou CDP, faute de quoi le relevé
+s'arrête au premier.
+
+Les accès SNMP saisis par l'administrateur sont rangés dans
+`C:\ProgramData\NetSchema\data\snmp.json`, **en clair** : le serveur en a besoin tels quels
+pour interroger. Le dossier n'est lisible que par le compte du service et les
+administrateurs ; gardez cette restriction, et traitez les sauvegardes de ce dossier comme
+des secrets. Préférez un utilisateur SNMPv3 en lecture seule, dédié à NetSchema.
 
 ### Sauvegarde
 

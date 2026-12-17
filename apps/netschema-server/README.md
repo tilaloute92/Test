@@ -139,6 +139,21 @@ Toutes les routes sont préfixées par `/api`. Les écritures exigent l'en-tête
 | `POST` | `/users` | admin | Crée un compte |
 | `PATCH` | `/users/:nom` | admin | Rôle, activation, mot de passe |
 | `DELETE` | `/users/:nom` | admin | Supprime un compte |
+| `GET` | `/snmp/reglages` | éditeur | Accès SNMP (noms et niveaux, jamais les secrets) et périmètre |
+| `PUT` | `/snmp/reglages` | admin | Remplace les accès SNMP et le périmètre |
+| `POST` | `/releves` | éditeur | Lance un relevé depuis des adresses du périmètre (un seul à la fois) |
+| `GET` | `/releves/:id` | son auteur, admin | Avancement et résultat |
+| `DELETE` | `/releves/:id` | son auteur, admin | Arrête le relevé |
+
+### Relevé SNMP
+
+Le serveur porte son propre client SNMP (v2c et v3 : MD5, SHA-1, SHA-256, AES-128), sans
+dépendance ajoutée. Il ne fait que lire — aucune requête d'écriture n'existe dans le code.
+Un relevé part des adresses données, lit chaque équipement (système, interfaces, adresses,
+VLAN, agrégats, VRF, OSPF, BGP, VRRP/HSRP, vPC, LLDP, CDP) et suit les voisins annoncés,
+les plus reliés d'abord, sans jamais sortir du périmètre réglé par l'administrateur ni
+dépasser `NETSCHEMA_SNMP_MAX_EQUIPEMENTS`. Les secrets ne sont jamais renvoyés au navigateur
+ni écrits dans le journal, qui ne garde que « qui a lancé quoi, depuis quelles adresses ».
 
 ## Données
 
@@ -147,6 +162,7 @@ data/
   users.json           comptes (empreintes de mots de passe, rôles)
   session-secret.key   secret de signature, généré au premier démarrage
   diagrams/*.json      un fichier par schéma
+  snmp.json            accès SNMP et périmètre — contient des secrets en clair
   audit.log            journal, une ligne JSON par événement
 ```
 

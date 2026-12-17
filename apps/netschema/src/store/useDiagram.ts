@@ -37,6 +37,7 @@ import {
   type PressePapier,
 } from '../lib/pressePapier'
 import type { DiscoveryResult } from '../lib/discovery'
+import { appliquer as appliquerPlanReleve, type PlanReleve } from '../lib/releve'
 import { downloadBlob, downloadPng, downloadSvg, slugify } from '../lib/exportImage'
 import { getDiagramSvg } from '../lib/exportRegistry'
 import { interpret, isEditingIntent, normalizeSpeech, type VoiceIntent } from '../lib/voice'
@@ -513,6 +514,8 @@ interface DiagramStore {
   detachFromRack: (nodeIds: string[]) => void
   applyInventoryCsv: (text: string) => { updated: number; created: number; warnings: string[] }
   mergeDiscovery: (result: DiscoveryResult) => { created: number; updated: number; links: number }
+  /** Pose sur le schéma ce qu'un relevé du serveur a lu. Une seule annulation défait le tout. */
+  appliquerReleve: (plan: PlanReleve) => boolean
   upsertVlan: (vlan: VlanDef) => void
   removeVlan: (id: string) => void
   /**
@@ -1662,6 +1665,21 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
     set((state) => ({ diagram: autoLayoutOf(merged, state.layout, state), selectedNodes: [], selectedLinks: [] }))
     get().fitView()
     return { created: created.length, updated: patched.size, links: links.length }
+  },
+
+  appliquerReleve: (plan) => {
+    if (lockedStore() || (plan.noeuds.length === 0 && plan.liens.length === 0)) return false
+    const { diagram } = get()
+    get().pushHistory()
+    const pose = appliquerPlanReleve(diagram, plan)
+    // Un schéma vide est rangé d'office ; un schéma déjà placé garde son placement.
+    set((state) => ({
+      diagram: diagram.nodes.length === 0 ? autoLayoutOf(pose, state.layout, state) : pose,
+      selectedNodes: [],
+      selectedLinks: [],
+    }))
+    get().fitView()
+    return true
   },
 
   setVlans: (vlans) => {
