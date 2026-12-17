@@ -135,6 +135,7 @@ function buildItems(query: string, svgRef: React.RefObject<SVGSVGElement | null>
 
   const actions: Item[] = [
     { id: 'layout', label: 'Placement automatique', hint: 'mise en page', run: () => store().applyAutoLayout() },
+    { id: 'retracer', label: 'Retracer toutes les liaisons (tracé automatique)', hint: 'liaisons', run: () => store().clearAllLinkRoutes() },
     { id: 'fit', label: 'Ajuster la vue', hint: 'vue', run: () => store().fitView() },
     { id: 'connect', label: 'Mode Relier', hint: 'L', run: () => store().setMode('connect') },
     { id: 'duplicate', label: 'Dupliquer la sélection', hint: 'Ctrl+D', run: () => store().duplicateSelection() },

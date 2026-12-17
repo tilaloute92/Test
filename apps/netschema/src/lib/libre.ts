@@ -67,8 +67,13 @@ export interface FilLibre extends FilATracer {
 
 export interface OptionsLibre {
   direction: LayoutDirection
-  /** Réunir en un tronc les liaisons de même aspect qui quittent un équipement. */
-  troncs?: boolean
+  /**
+   * Réunir en un tronc les liaisons de même aspect qui quittent un équipement. `'eventails'`
+   * ne le fait que pour les équipements très reliés — un commutateur et sa colonne de serveurs
+   * — : là, une piste par liaison fait des boucles emboîtées que personne ne suit ; un tronc
+   * qui longe la colonne et se branche sur chacun se lit d'un coup d'œil.
+   */
+  troncs?: boolean | 'eventails'
   coins?: Coins
   /** Cadres affichés : les traits ne longent pas leurs bords, ni ne courent sur leurs titres. */
   cadres?: CadreAEviter[]
@@ -99,6 +104,36 @@ const GARDE_CADRE = 9
 const ECART_FIXE = 4
 /** Écart voulu entre deux accroches voisines, tant que la figure a la place. */
 const PAS_ACCROCHE = 10
+/** À partir de combien de liaisons de même aspect un équipement les réunit en éventail. */
+export const SEUIL_EVENTAIL = 4
+
+/**
+ * Liaisons qui appartiennent à un éventail : même aspect, même équipement très relié, voisins
+ * de même type posés du même côté de lui. Rend, pour chacune, la clé de son éventail.
+ */
+export function eventailsDe(noeuds: NoeudATracer[], fils: FilATracer[]): Map<string, string> {
+  const parId = new Map(noeuds.map((noeud) => [noeud.id, noeud]))
+  const cle = (moyeu: NoeudATracer, voisin: NoeudATracer, aspect: string) =>
+    `${moyeu.id}|${aspect}|${voisin.kind ?? ''}|${voisin.x < moyeu.x ? 'g' : 'd'}`
+  const groupes = new Map<string, string[]>()
+  for (const fil of fils) {
+    const a = parId.get(fil.from)
+    const b = parId.get(fil.to)
+    if (!a || !b || a === b) continue
+    for (const c of [cle(a, b, fil.aspect), cle(b, a, fil.aspect)]) {
+      const groupe = groupes.get(c)
+      if (groupe) groupe.push(fil.id)
+      else groupes.set(c, [fil.id])
+    }
+  }
+  const eventails = new Map<string, string>()
+  for (const [c, groupe] of groupes) {
+    if (groupe.length < SEUIL_EVENTAIL) continue
+    for (const id of groupe) if (!eventails.has(id)) eventails.set(id, c)
+  }
+  return eventails
+}
+
 /** Taille d'un coin coupé. */
 const BISEAU = 12
 
@@ -535,9 +570,37 @@ export function tracerLibre(noeuds: NoeudATracer[], fils: FilLibre[], options: O
   }
   /** Deux équipements face à face, trop proches pour qu'un trait tourne entre eux. */
   const seTouchent = (source: Lieu, cote: Cote, cible: Lieu): boolean =>
-    sortieDe(source, cote) >= sortieDe(cible, cote === BAS ? HAUT : GAUCHE)
+    cote === BAS
+      ? sortieDe(source, BAS) >= sortieDe(cible, HAUT)
+      : cote === HAUT
+        ? sortieDe(source, HAUT) <= sortieDe(cible, BAS)
+        : cote === DROITE
+          ? sortieDe(source, DROITE) >= sortieDe(cible, GAUCHE)
+          : sortieDe(source, GAUCHE) <= sortieDe(cible, DROITE)
 
-  const unites = new Map<string, Unite>()
+  const eventails = options.troncs === 'eventails'
+  /** Liaisons de même aspect que porte chaque équipement : qui est le moyeu d'un éventail. */
+  const portees = new Map<string, number>()
+  const types = new Map(noeuds.map((noeud) => [noeud.id, noeud.kind ?? '']))
+  /**
+   * Un éventail réunit ce qui se ressemble : les liaisons de même aspect d'un équipement vers
+   * des voisins de même type, posés du même côté de lui. Les serveurs d'une colonne font un
+   * éventail ; les montées vers les cœurs, qui partent ailleurs, n'y sont pas mêlées.
+   */
+  const cleEventail = (moyeu: Lieu, voisin: Lieu, aspect: string): string =>
+    `${moyeu.id}|${aspect}|${types.get(voisin.id)}|${voisin.x < moyeu.x ? 'g' : 'd'}`
+  if (eventails) {
+    for (const fil of fils) {
+      const a = lieux.get(fil.from)
+      const b = lieux.get(fil.to)
+      if (!a || !b || a === b) continue
+      for (const cle of [cleEventail(a, b, fil.aspect), cleEventail(b, a, fil.aspect)]) portees.set(cle, (portees.get(cle) ?? 0) + 1)
+    }
+  }
+  /** Côtés que les membres d'un éventail auraient pris chacun pour soi : le plus demandé l'emporte. */
+  const voix = new Map<string, number[]>()
+  const coteSeul = new Map<string, Cote>()
+  let unites = new Map<string, Unite>()
   for (const fil of fils) {
     const a = lieux.get(fil.from)
     const b = lieux.get(fil.to)
@@ -568,20 +631,54 @@ export function tracerLibre(noeuds: NoeudATracer[], fils: FilLibre[], options: O
       continue
     }
     // La source est l'équipement amont : celui du haut, ou celui de gauche.
-    const amontA = coteA === BAS || coteA === DROITE
+    const porteeA = eventails ? (portees.get(cleEventail(a, b, fil.aspect)) ?? 0) : 0
+    const porteeB = eventails ? (portees.get(cleEventail(b, a, fil.aspect)) ?? 0) : 0
+    // En éventail, la source est le moyeu — le plus relié des deux —, où qu'il soit posé.
+    const amontA = eventails && porteeA !== porteeB ? porteeA > porteeB : coteA === BAS || coteA === DROITE
     const source = amontA ? a : b
     const cible = amontA ? b : a
     const coteSource = amontA ? coteA : coteB
     const coteCible = amontA ? coteB : coteA
     // Un tronc suit le sens du schéma ; deux équipements collés gardent leur trait direct.
-    const enTronc = options.troncs === true && (coteSource === BAS) === enLargeur && !seTouchent(source, coteSource, cible)
-    const cle = enTronc ? `${source.id}|${fil.aspect}|${coteSource}` : fil.id
+    const enTronc =
+      (eventails || (options.troncs === true && (coteSource === BAS) === enLargeur)) && !seTouchent(source, coteSource, cible)
+    const cle = !enTronc ? fil.id : eventails ? cleEventail(source, cible, fil.aspect) : `${source.id}|${fil.aspect}|${coteSource}`
+    coteSeul.set(fil.id, coteSource)
+    if (enTronc && eventails) {
+      const compte = voix.get(cle) ?? [0, 0, 0, 0]
+      compte[coteSource] += 1
+      voix.set(cle, compte)
+    }
     let unite = unites.get(cle)
     if (!unite) {
       unite = { cle, numero: unites.size + 1, source, cote: coteSource, membres: [], parent: new Map(), racine: -1, depart: null, sortie: coteSource }
       unites.set(cle, unite)
     }
     unite.membres.push({ fil, cible, cote: coteCible, inverse: fil.from !== source.id, points: null, arrivee: coteCible })
+  }
+  if (eventails) {
+    // Un petit groupe n'est pas un éventail : chacune de ses liaisons reprend son propre trait.
+    const gardees = new Map<string, Unite>()
+    for (const unite of unites.values()) {
+      if (unite.dessin || unite.membres.length >= SEUIL_EVENTAIL || unite.membres.length < 2) {
+        const compte = unite.membres.length >= SEUIL_EVENTAIL ? voix.get(unite.cle) : undefined
+        const cote = compte ? (compte.indexOf(Math.max(...compte)) as Cote) : unite.cote
+        gardees.set(unite.cle, { ...unite, cote, sortie: cote, numero: gardees.size + 1 })
+        continue
+      }
+      for (const membre of unite.membres) {
+        gardees.set(membre.fil.id, {
+          ...unite,
+          cle: membre.fil.id,
+          numero: gardees.size + 1,
+          cote: coteSeul.get(membre.fil.id) ?? unite.cote,
+          sortie: coteSeul.get(membre.fil.id) ?? unite.cote,
+          membres: [membre],
+          parent: new Map(),
+        })
+      }
+    }
+    unites = gardees
   }
   for (const unite of unites.values()) {
     if (unite.membres.length < 2) continue

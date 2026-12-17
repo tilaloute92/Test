@@ -19,6 +19,7 @@ const TRACES: Record<string, string[]> = {
   note: ['M5 5h14v10l-4 4H5z', 'M15 19v-4h4'],
   cadre: ['M4 6h16v12H4z'],
   fleche: ['M6 18 18 6', 'M10 6h8v8'],
+  retracer: ['M4 7h7a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h3', 'M17 14l3 3-3 3', 'M4 4v6'],
   ranger: ['M12 4v4', 'M6 12v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2', 'M4 12h4v4H4z', 'M16 12h4v4h-4z', 'M10 4h4'],
   ajuster: ['M4 9V5h4', 'M20 9V5h-4', 'M4 15v4h4', 'M20 15v4h-4'],
   bibliotheque: ['M4 5h7v6H4z', 'M13 5h7v6h-7z', 'M4 13h7v6H4z', 'M13 13h7v6h-7z'],

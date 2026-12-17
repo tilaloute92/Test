@@ -1223,6 +1223,17 @@ deux onduleurs`}</pre>
                 liaison superposée ».
               </>,
               <>
+                <b>Un commutateur et sa colonne de serveurs</b> : sur un plan posé à la main, les
+                liaisons d'un équipement très relié vers des voisins de même type se réunissent
+                en un tronc qui longe la colonne et se branche sur chacun, au lieu de faire une
+                boucle par liaison.
+              </>,
+              <>
+                <b>Retracer</b> (barre du bas) remet d'un geste toutes les liaisons au tracé
+                automatique : points de passage, accroches et étiquettes déplacées sont effacés.
+                Ctrl+Z défait le tout.
+              </>,
+              <>
                 <b>Le plan suit la main</b> : pendant qu'on déplace un équipement, seules ses
                 liaisons sont retracées ; au lâcher, le plan entier est repris. Un groupe
                 déplacé d'un bloc emporte ses liaisons et garde ses écarts : l'équipement saisi

@@ -907,6 +907,15 @@ Les cinq styles **rangés** — tous sauf Classique — lisent le plan entier av
   plan est en rangées, chaque liaison reçoit sa piste dans le couloir qui les sépare ; quand
   il ne l'est pas, un second traceur cherche un chemin libre sur un quadrillage, liaison par
   liaison. Le compteur en bas du plan l'écrit : « aucune liaison superposée ».
+- **Un commutateur et sa colonne de serveurs** — sur un plan posé à la main, quand un
+  équipement porte au moins quatre liaisons de même aspect vers des voisins de même type posés
+  du même côté, elles se réunissent en **un tronc** qui longe la colonne et se branche sur
+  chacun, une pastille à chaque branchement. Une piste par liaison y faisait des boucles
+  emboîtées que personne ne suivait. Les montées vers les cœurs, d'un autre type, restent à
+  part ; un plan rangé par le placement automatique garde une piste par liaison.
+- **« Retracer »** (barre du bas, barre d'outils, palette de commandes) remet d'un geste
+  **toutes** les liaisons au tracé automatique : points de passage, côtés et accroches
+  choisis, formes imposées, étiquettes déplacées. Une seule annulation défait le tout.
 - **Le plan suit la main** — pendant qu'on déplace un équipement, seules ses liaisons sont
   retracées ; au lâcher, le plan entier est repris. Un groupe déplacé d'un bloc emporte ses
   liaisons telles quelles, et garde ses écarts : c'est l'équipement saisi qui s'aimante à la

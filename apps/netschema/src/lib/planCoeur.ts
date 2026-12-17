@@ -1,7 +1,7 @@
 import type { CadreAEviter, Rectangle } from './cadres'
 import { apparenceCourante, boiteAccroche, debordBas } from './empreinte'
 import { regrouperBrins, traceeALaMain, type Faisceaux } from './faisceaux'
-import { tracerLibre, type FilLibre, type OptionsLibre } from './libre'
+import { eventailsDe, tracerLibre, type FilLibre, type OptionsLibre } from './libre'
 import { recetteDe, type StyleRendu } from './rendu'
 import { attachToPoint, droiteCentree, ecartsDesDroites, linkGeometry, resolveSide, type LinkGeometry, type Point } from './routing'
 import { traitsConfondus, type TraitASeparer } from './separer'
@@ -580,7 +580,7 @@ export function tracerPlanAvec(nodes: NetNode[], links: NetLink[], options: Opti
     let echecs = 0
     const repris = droits.filter((fil) => aReprendre.has(fil.id))
     if (repris.length > 0) {
-      const libre = tracerLibre(nodes, repris, { ...reglages, cadres, troncs: recette.troncs, fixes: gardees })
+      const libre = tracerLibre(nodes, repris, { ...reglages, cadres, troncs: recette.troncs || 'eventails', fixes: gardees })
       echecs = libre.echecs
       for (const fil of repris) {
         const geometry = libre.geometries.get(fil.id)
@@ -664,7 +664,7 @@ export function tracerPlanAvec(nodes: NetNode[], links: NetLink[], options: Opti
   let bilan = { restantes: [] as [string, string][], sur: new Set<string>() }
 
   const toutEnLibre = () => {
-    const libre = tracerLibre(nodes, fils, { ...reglages, troncs: recette.troncs, fixes })
+    const libre = tracerLibre(nodes, fils, { ...reglages, troncs: recette.troncs || 'eventails', fixes })
     const relu = relire(libre.geometries, libre.troncs)
     return { libre, relu, defauts: relu.restantes.length + relu.sur.size + libre.echecs }
   }
@@ -721,6 +721,14 @@ export function tracerPlanAvec(nodes: NetNode[], links: NetLink[], options: Opti
       }
     }
 
+    /*
+      Un plan qui n'est pas tout en rangées : ses éventails — un commutateur et sa colonne de
+      serveurs — se tracent ensemble, en un tronc, plutôt qu'une moitié en pistes et l'autre non.
+    */
+    if (aReprendre.size > 0 && !recette.troncs) {
+      for (const id of eventailsDe(nodes, fils).keys()) ajouter(id)
+    }
+
     if (options.routeur === undefined && aReprendre.size > 0) {
       let defauts = bilan.restantes.length + bilan.sur.size
       let regle = false
@@ -739,7 +747,7 @@ export function tracerPlanAvec(nodes: NetNode[], links: NetLink[], options: Opti
         const libre = tracerLibre(
           nodes,
           fils.filter((fil) => aReprendre.has(fil.id)),
-          { ...reglages, cadres, troncs: recette.troncs, fixes: [...fixes, ...gardees] },
+          { ...reglages, cadres, troncs: recette.troncs || 'eventails', fixes: [...fixes, ...gardees] },
         )
         const melange = new Map(rangees.geometries)
         for (const [id, geometry] of libre.geometries) melange.set(id, geometry)

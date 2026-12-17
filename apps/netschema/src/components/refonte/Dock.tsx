@@ -88,6 +88,16 @@ export function Dock() {
           <Icone nom="ranger" taille={16} />
           <span className="hidden 2xl:inline">Ranger</span>
         </button>
+        <button
+          type="button"
+          className={outil(false)}
+          disabled={verrouille}
+          onClick={() => store().clearAllLinkRoutes()}
+          title="Remettre toutes les liaisons au tracé automatique : points de passage, accroches et étiquettes déplacées sont effacés (Ctrl+Z pour annuler)"
+        >
+          <Icone nom="retracer" taille={16} />
+          <span className="hidden 2xl:inline">Retracer</span>
+        </button>
         <button type="button" className={outil(false)} onClick={() => store().fitView()} title="Ajuster à la fenêtre">
           <Icone nom="ajuster" taille={16} />
           <span className="hidden 2xl:inline">Ajuster</span>

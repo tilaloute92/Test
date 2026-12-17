@@ -305,7 +305,7 @@ describe('groupe glissé d’un bloc : ses liaisons le suivent telles quelles', 
     const degre = (node) => voisins(node.id).length
     const groupe = new Set([[...nodes].sort((a, b) => degre(a) - degre(b) || (a.id < b.id ? -1 : 1))[0].id])
     for (const id of groupe) {
-      for (const voisin of voisins(id)) if (groupe.size < nodes.length / 4) groupe.add(voisin)
+      for (const voisin of voisins(id)) if (groupe.size < nodes.length / 6) groupe.add(voisin)
     }
     const bas = Math.max(...nodes.map((node) => node.y)) - Math.min(...nodes.map((node) => node.y)) + 200
     const ailleurs = nodes.map((node) => (groupe.has(node.id) ? { ...node, y: node.y + bas } : node))

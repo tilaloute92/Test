@@ -426,6 +426,12 @@ interface DiagramStore {
   updateLink: (id: string, patch: Partial<NetLink>) => void
   setLinkWaypoints: (id: string, waypoints: Waypoint[]) => void
   clearLinkRoute: (id: string) => void
+  /**
+   * Rend leur tracé automatique à toutes les liaisons du schéma, d'un seul geste : points de
+   * passage, côtés et accroches choisis, formes imposées, étiquettes déplacées. Rend le nombre
+   * de liaisons remises ; une seule annulation défait le tout.
+   */
+  clearAllLinkRoutes: () => number
   /** Accroche une extrémité de liaison à un équipement, en un point précis de sa boîte. */
   attachLink: (id: string, end: 'a' | 'b', nodeId: string, attach: Attach | null) => void
   /** Rend leur accroche automatique aux deux extrémités d'une liaison. */
@@ -989,6 +995,49 @@ export const useDiagram = create<DiagramStore>((set, get) => ({
         ),
       },
     }))
+  },
+
+  clearAllLinkRoutes: () => {
+    if (lockedStore()) return 0
+    const posee = (link: NetLink) =>
+      (link.waypoints?.length ?? 0) > 0 ||
+      link.anchorA !== undefined ||
+      link.anchorB !== undefined ||
+      link.attachA !== undefined ||
+      link.attachB !== undefined ||
+      link.labelOffset !== undefined ||
+      link.labelOffsetA !== undefined ||
+      link.labelOffsetB !== undefined ||
+      (link.shape !== undefined && link.shape !== 'auto')
+    const combien = get().diagram.links.filter(posee).length
+    if (combien === 0) {
+      get().notify('Toutes les liaisons suivent déjà le tracé automatique.')
+      return 0
+    }
+    get().pushHistory()
+    set((state) => ({
+      diagram: {
+        ...state.diagram,
+        links: state.diagram.links.map((link) =>
+          posee(link)
+            ? {
+                ...link,
+                waypoints: undefined,
+                anchorA: undefined,
+                anchorB: undefined,
+                attachA: undefined,
+                attachB: undefined,
+                labelOffset: undefined,
+                labelOffsetA: undefined,
+                labelOffsetB: undefined,
+                shape: undefined,
+              }
+            : link,
+        ),
+      },
+    }))
+    get().notify(`${combien} liaison(s) remise(s) au tracé automatique — Ctrl+Z pour revenir en arrière.`)
+    return combien
   },
 
   /** Rend son tracé automatique à une liaison : points de passage et accroches effacés. */

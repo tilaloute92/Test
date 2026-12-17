@@ -236,6 +236,13 @@ export function Toolbar({ svgRef, compact = false }: { svgRef: React.RefObject<S
           >
             Placement auto
           </Btn>
+          <Btn
+            onClick={() => store().clearAllLinkRoutes()}
+            disabled={locked}
+            title="Remettre toutes les liaisons au tracé automatique (Ctrl+Z pour annuler)"
+          >
+            Retracer
+          </Btn>
           <Btn onClick={() => store().fitView()} title="Ajuster à la fenêtre">Ajuster</Btn>
 
           {/* Bandeaux latéraux : sur un portable, les masquer double la surface de travail. */}
