@@ -161,9 +161,25 @@ export function nodeInView(node: NetNode, view: OsiView): boolean {
   )
 }
 
+/**
+ * Listes déjà lues. Le plan relit celles de chaque liaison à chaque image d'un glisser, et un
+ * schéma n'en compte que quelques dizaines de différentes : on ne les découpe qu'une fois.
+ */
+const listesLues = new Map<string, string[]>()
+
 /** Développe « 10,20,30-33 » en ['10','20','30','31','32','33']. */
 export function parseVlanList(value?: string): string[] {
   if (!value) return []
+  const lue = listesLues.get(value)
+  // Une copie : l'appelant peut trier ou compléter sa liste sans toucher à celle qu'on garde.
+  if (lue) return [...lue]
+  const liste = lireListeVlans(value)
+  if (listesLues.size >= 2000) listesLues.clear()
+  listesLues.set(value, liste)
+  return [...liste]
+}
+
+function lireListeVlans(value: string): string[] {
   const out: string[] = []
   for (const part of value.split(/[,;]/)) {
     const range = part.trim().match(/^(\d+)\s*-\s*(\d+)$/)

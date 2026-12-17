@@ -903,7 +903,15 @@ Les cinq styles **rangés** — tous sauf Classique — lisent le plan entier av
   il ne l'est pas, un second traceur cherche un chemin libre sur un quadrillage, liaison par
   liaison. Le compteur en bas du plan l'écrit : « aucune liaison superposée ».
 - **Le plan suit la main** — pendant qu'on déplace un équipement, seules ses liaisons sont
-  retracées ; au lâcher, le plan entier est repris.
+  retracées ; au lâcher, le plan entier est repris. Un groupe déplacé d'un bloc emporte ses
+  liaisons telles quelles, et garde ses écarts : c'est l'équipement saisi qui s'aimante à la
+  grille, les autres le suivent du même pas.
+- **Le plan ne fait pas attendre** — relire tout un plan posé à la main peut prendre quelques
+  dixièmes de seconde. L'application ne le refait donc que lorsque le tracé change : renommer
+  un équipement, saisir une adresse ou annuler reprend le tracé déjà calculé. Sur un grand
+  plan, ajouter ou retirer une liaison ne retrace d'abord que ce qui est touché ; le plan
+  entier est repris aussitôt après, à côté, sans figer l'écran, et vient remplacer le
+  premier jet.
 - **Ce que vous avez tracé est respecté** — point de passage, accroche posée, côté choisi :
   la liaison passe par où vous l'avez dit, et les autres s'écartent autour d'elle.
 - **Une liaison mise en « Droite »** reste une ligne droite, tirée du centre d'un symbole au
@@ -1924,7 +1932,11 @@ src/
   lib/patterns.ts       bibliothèque de modèles d'architectures redondées
   lib/routing.ts        tracé d'une liaison : automatique, points de passage, accroches libres, courbes
   lib/rendu.ts          les six styles de liaisons et celui d'une installation neuve (Couloirs)
-  lib/plan.ts           tracé d'ensemble des styles rangés : lit le plan, choisit le traceur, suit le geste
+  lib/plan.ts           tracé d'ensemble des styles rangés, tel que l'application l'appelle
+  lib/planCoeur.ts      le tracé d'ensemble lui-même : lit le plan, choisit le traceur, suit le geste
+  lib/planSuivi.ts      mémoire des plans tracés, retouche des grands plans, plan complet repris à côté
+  lib/planDemande.ts    ce qui part vers le calcul à côté et ce qui en revient
+  lib/planOuvrier.ts    le calcul à côté (Web Worker) : trace un plan complet sans figer l'écran
   lib/traces.ts         traceur par rangées : une piste par liaison dans chaque couloir, troncs communs
   lib/libre.ts          traceur libre : chemin sur un quadrillage, pour les plans posés à la main
   lib/separer.ts        dernière passe : écarte ce qui se suivrait encore sur le même axe

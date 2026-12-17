@@ -46,6 +46,43 @@ const trimmed = (value?: string) => value?.trim() ?? ''
  * de l'automatisation — on laisse l'algorithme faire le gros du travail, puis on fige
  * à la main ce qui doit l'être.
  */
+/**
+ * Nombre de couples dont le premier, dans l'ordre du tableau, dépasse le second. Compté en
+ * triant par fusion : chaque valeur qui passe devant d'autres en saute autant d'un coup. Le
+ * tableau en sort trié.
+ */
+export function inversions(valeurs: Float64Array, n: number, tampon: Float64Array): number {
+  let total = 0
+  if (n <= 8) {
+    for (let i = 0; i < n; i += 1) for (let j = i + 1; j < n; j += 1) if (valeurs[i] > valeurs[j]) total += 1
+    return total
+  }
+  let source = valeurs
+  let cible = tampon
+  for (let largeur = 1; largeur < n; largeur *= 2) {
+    for (let debut = 0; debut < n; debut += 2 * largeur) {
+      const milieu = Math.min(debut + largeur, n)
+      const fin = Math.min(debut + 2 * largeur, n)
+      let i = debut
+      let j = milieu
+      let k = debut
+      while (i < milieu && j < fin) {
+        if (source[j] < source[i]) {
+          // Tout ce qui reste à gauche est plus grand que lui.
+          total += milieu - i
+          cible[k++] = source[j++]
+        } else cible[k++] = source[i++]
+      }
+      while (i < milieu) cible[k++] = source[i++]
+      while (j < fin) cible[k++] = source[j++]
+    }
+    const echange = source
+    source = cible
+    cible = echange
+  }
+  return total
+}
+
 export function autoLayout(diagram: Diagram, options: LayoutOptions, aerer?: Aeration): NetNode[] {
   if (diagram.nodes.length === 0) return diagram.nodes
 
@@ -404,64 +441,167 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions, aerer?: Aer
     // Les liaisons qui touchent ou franchissent chaque rangée : seules concernées quand elle bouge.
     const liensDe = layers.map((_, li) => liens.filter((lien) => lien.r1 <= li && li <= lien.r2))
 
+    /*
+      Ce qu'il faut pour peser un jeu de liaisons, préparé une fois. Le rangement pèse le plan
+      des milliers de fois, en ne changeant que les positions : quels couples de liaisons
+      peuvent se croiser ne dépend que des rangées qu'elles relient. On les trie donc d'avance
+      — deux liaisons de rangée, une de rangée et une qui la traverse, deux qui se côtoient —
+      et la pesée ne refait que l'arithmétique, sur des tableaux de nombres.
+    */
+    interface Jumelles {
+      /** Les liaisons du paquet, gardées dans l'ordre de leur haut d'une pesée à la suivante. */
+      membres: Int32Array
+      bas: Float64Array
+      tampon: Float64Array
+    }
+    interface Pesee {
+      liste: Trait[]
+      r1: Int32Array
+      r2: Int32Array
+      x1: Float64Array
+      x2: Float64Array
+      /** Liaisons dont les deux bouts sont dans la même rangée. */
+      plats: number[]
+      /** Couples à comparer, deux indices par couple. */
+      deRangee: Int32Array
+      /** Le premier indice est la liaison de rangée, le second celle qui la traverse. */
+      traverse: Int32Array
+      /** Liaisons qui relient les deux mêmes rangées, par paquets : elles se croisent si leurs bouts s'inversent. */
+      jumelles: Jumelles[]
+      /** Deux liaisons qui ne partagent qu'une partie de leur chemin : il faut les comparer en route. */
+      cotoie: Int32Array
+    }
+    const preparer = (liste: Trait[]): Pesee => {
+      const plats: number[] = []
+      const deRangee: number[] = []
+      const traverse: number[] = []
+      const paquets = new Map<number, number[]>()
+      const cotoie: number[] = []
+      for (let i = 0; i < liste.length; i += 1) {
+        const p = liste[i]
+        const pPlat = p.r1 === p.r2
+        if (pPlat) plats.push(i)
+        else {
+          const cle = p.r1 * 65536 + p.r2
+          const paquet = paquets.get(cle)
+          if (paquet) paquet.push(i)
+          else paquets.set(cle, [i])
+        }
+        for (let j = i + 1; j < liste.length; j += 1) {
+          const q = liste[j]
+          if (p.haut === q.haut || p.haut === q.bas || p.bas === q.haut || p.bas === q.bas) continue
+          const qPlat = q.r1 === q.r2
+          if (pPlat && qPlat) {
+            if (p.r1 === q.r1) deRangee.push(i, j)
+          } else if (pPlat || qPlat) {
+            const plat = pPlat ? p : q
+            const autre = pPlat ? q : p
+            if (autre.r1 < plat.r1 && plat.r1 < autre.r2) traverse.push(pPlat ? i : j, pPlat ? j : i)
+          } else if (p.r1 === q.r1 && p.r2 === q.r2) continue
+          else if (Math.max(p.r1, q.r1) < Math.min(p.r2, q.r2)) cotoie.push(i, j)
+        }
+      }
+      return {
+        liste,
+        r1: Int32Array.from(liste, (lien) => lien.r1),
+        r2: Int32Array.from(liste, (lien) => lien.r2),
+        x1: new Float64Array(liste.length),
+        x2: new Float64Array(liste.length),
+        plats,
+        deRangee: Int32Array.from(deRangee),
+        traverse: Int32Array.from(traverse),
+        jumelles: [...paquets.values()]
+          .filter((paquet) => paquet.length > 1)
+          .map((paquet) => ({
+            membres: Int32Array.from(paquet),
+            bas: new Float64Array(paquet.length),
+            tampon: new Float64Array(paquet.length),
+          })),
+        cotoie: Int32Array.from(cotoie),
+      }
+    }
+    const SANS_PLACES = new Float64Array(0)
+    let peseeDuPlan: Pesee | undefined
+    const peseesDeRangee: (Pesee | undefined)[] = layers.map(() => undefined)
+
     /**
      * Croisements d'un plan dont les liaisons seraient tirées droit, puis longueur des traits.
      * Avec `rangee`, on ne regarde que ce qui touche cette rangée.
      */
     const peser = (positions: Map<string, number>, rangee?: number): [number, number] => {
-      const traits = (rangee === undefined ? liens : liensDe[rangee]).map((lien) => ({
-        haut: lien.haut,
-        bas: lien.bas,
-        r1: lien.r1,
-        x1: positions.get(lien.haut) ?? 0,
-        y1: lien.r1,
-        x2: positions.get(lien.bas) ?? 0,
-        y2: lien.r2,
-      }))
+      const pesee =
+        rangee === undefined ? (peseeDuPlan ??= preparer(liens)) : (peseesDeRangee[rangee] ??= preparer(liensDe[rangee]))
+      const { liste, r1, r2, x1, x2 } = pesee
       let croisements = 0
       let longueur = 0
-      for (const trait of traits) longueur += Math.abs(trait.x1 - trait.x2)
-      // Une liaison dans la rangée contourne ce qui la sépare de son autre bout.
-      for (const trait of traits) {
-        if (trait.y1 !== trait.y2) continue
-        const de = Math.min(trait.x1, trait.x2)
-        const a = Math.max(trait.x1, trait.x2)
-        for (const node of layers[trait.r1]) {
-          const x = positions.get(node.id) ?? 0
-          if (x > de + 1 && x < a - 1) croisements += 1
-        }
+      for (let i = 0; i < liste.length; i += 1) {
+        x1[i] = positions.get(liste[i].haut) ?? 0
+        x2[i] = positions.get(liste[i].bas) ?? 0
+        longueur += Math.abs(x1[i] - x2[i])
       }
-      for (let i = 0; i < traits.length; i += 1) {
-        const p = traits[i]
-        const pPlat = p.y1 === p.y2
-        for (let j = i + 1; j < traits.length; j += 1) {
-          const q = traits[j]
-          if (p.haut === q.haut || p.haut === q.bas || p.bas === q.haut || p.bas === q.bas) continue
-          const qPlat = q.y1 === q.y2
-          if (pPlat && qPlat) {
-            if (p.y1 !== q.y1) continue
-            const [p1, p2] = p.x1 < p.x2 ? [p.x1, p.x2] : [p.x2, p.x1]
-            const [q1, q2] = q.x1 < q.x2 ? [q.x1, q.x2] : [q.x2, q.x1]
-            if ((p1 < q1 && q1 < p2 && p2 < q2) || (q1 < p1 && p1 < q2 && q2 < p2)) croisements += 1
-            continue
-          }
-          if (pPlat || qPlat) {
-            const plat = pPlat ? p : q
-            const autre = pPlat ? q : p
-            if (!(autre.y1 < plat.y1 && plat.y1 < autre.y2)) continue
-            const x = autre.x1 + ((autre.x2 - autre.x1) * (plat.y1 - autre.y1)) / (autre.y2 - autre.y1)
-            if (x > Math.min(plat.x1, plat.x2) && x < Math.max(plat.x1, plat.x2)) croisements += 1
-            continue
-          }
-          const debut = Math.max(p.y1, q.y1)
-          const fin = Math.min(p.y2, q.y2)
-          if (debut >= fin) continue
-          const avant =
-            p.x1 + ((p.x2 - p.x1) * (debut - p.y1)) / (p.y2 - p.y1) - (q.x1 + ((q.x2 - q.x1) * (debut - q.y1)) / (q.y2 - q.y1))
-          const apres =
-            p.x1 + ((p.x2 - p.x1) * (fin - p.y1)) / (p.y2 - p.y1) - (q.x1 + ((q.x2 - q.x1) * (fin - q.y1)) / (q.y2 - q.y1))
-          if (avant * apres < -1e-6) croisements += 1
+      // Une liaison dans la rangée contourne ce qui la sépare de son autre bout.
+      let rangeeLue = -1
+      let places = SANS_PLACES
+      for (const i of pesee.plats) {
+        // Les places d'une rangée ne se lisent qu'une fois, pour toutes ses liaisons.
+        if (r1[i] !== rangeeLue) {
+          rangeeLue = r1[i]
+          const rang = layers[rangeeLue]
+          places = new Float64Array(rang.length)
+          for (let k = 0; k < rang.length; k += 1) places[k] = positions.get(rang[k].id) ?? 0
         }
+        const de = Math.min(x1[i], x2[i]) + 1
+        const a = Math.max(x1[i], x2[i]) - 1
+        for (let k = 0; k < places.length; k += 1) if (places[k] > de && places[k] < a) croisements += 1
+      }
+      const { deRangee, traverse, jumelles, cotoie } = pesee
+      for (let k = 0; k < deRangee.length; k += 2) {
+        const i = deRangee[k]
+        const j = deRangee[k + 1]
+        const p1 = Math.min(x1[i], x2[i])
+        const p2 = Math.max(x1[i], x2[i])
+        const q1 = Math.min(x1[j], x2[j])
+        const q2 = Math.max(x1[j], x2[j])
+        if ((p1 < q1 && q1 < p2 && p2 < q2) || (q1 < p1 && p1 < q2 && q2 < p2)) croisements += 1
+      }
+      for (let k = 0; k < traverse.length; k += 2) {
+        const plat = traverse[k]
+        const autre = traverse[k + 1]
+        const x = x1[autre] + ((x2[autre] - x1[autre]) * (r1[plat] - r1[autre])) / (r2[autre] - r1[autre])
+        if (x > Math.min(x1[plat], x2[plat]) && x < Math.max(x1[plat], x2[plat])) croisements += 1
+      }
+      /*
+        Entre les deux mêmes rangées — presque tous les couples —, deux liaisons se croisent
+        quand leurs hauts sont dans un ordre et leurs bas dans l'autre. Plutôt que de comparer
+        chaque couple, on range le paquet par ses hauts et l'on compte les bas qui ne suivent
+        pas : c'est le même compte, en bien moins d'opérations. Deux liaisons qui partagent un
+        bout n'y entrent pas, leurs bouts étant à égalité.
+      */
+      for (const { membres, bas, tampon } of jumelles) {
+        const n = membres.length
+        // D'une pesée à la suivante peu d'équipements bougent : le paquet est presque rangé.
+        for (let a = 1; a < n; a += 1) {
+          const m = membres[a]
+          let b = a - 1
+          while (b >= 0 && (x1[membres[b]] > x1[m] || (x1[membres[b]] === x1[m] && x2[membres[b]] > x2[m]))) {
+            membres[b + 1] = membres[b]
+            b -= 1
+          }
+          membres[b + 1] = m
+        }
+        for (let a = 0; a < n; a += 1) bas[a] = x2[membres[a]]
+        croisements += inversions(bas, n, tampon)
+      }
+      for (let k = 0; k < cotoie.length; k += 2) {
+        const i = cotoie[k]
+        const j = cotoie[k + 1]
+        const debut = Math.max(r1[i], r1[j])
+        const fin = Math.min(r2[i], r2[j])
+        const avant =
+          x1[i] + ((x2[i] - x1[i]) * (debut - r1[i])) / (r2[i] - r1[i]) - (x1[j] + ((x2[j] - x1[j]) * (debut - r1[j])) / (r2[j] - r1[j]))
+        const apres =
+          x1[i] + ((x2[i] - x1[i]) * (fin - r1[i])) / (r2[i] - r1[i]) - (x1[j] + ((x2[j] - x1[j]) * (fin - r1[j])) / (r2[j] - r1[j]))
+        if (avant * apres < -1e-6) croisements += 1
       }
       return [croisements, longueur]
     }
@@ -503,6 +643,7 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions, aerer?: Aer
         const premier = layers[li][0]
         const dernier = layers[li][layers[li].length - 1]
         const axe = (reference.get(premier.id)! - sizeOf(premier) / 2 + reference.get(dernier.id)! + sizeOf(dernier) / 2) / 2
+        let travail: Map<string, number> | undefined
         for (let pos = Math.max(debut, k - PORTEE); pos <= Math.min(fin, k + PORTEE); pos += 1) {
           if (pos === k) continue
           const essai = [...sans.slice(0, pos), suites[k], ...sans.slice(pos)].flat()
@@ -511,7 +652,8 @@ export function autoLayout(diagram: Diagram, options: LayoutOptions, aerer?: Aer
             layers[li] = essai
             positions = place()
           } else {
-            positions = new Map(reference)
+            // Chaque essai replace toute la rangée, et elle seule : une même table sert à tous.
+            positions = travail ??= new Map(reference)
             placeRow(essai, axe, positions)
           }
           const poids = peser(positions, li)

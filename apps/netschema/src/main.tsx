@@ -4,12 +4,15 @@ import App from './App'
 import { GardeFou } from './components/GardeFou'
 import { bootstrapCatalog } from './lib/catalogSource'
 import './index.css'
+import { suiviDuPlan } from './lib/planSuivi'
 import { useDiagram } from './store/useDiagram'
 
-// Construction d'essai uniquement (`VITE_ESSAIS=1`) : le magasin d'état est accessible aux
-// scripts de capture. Une construction ordinaire ne contient pas cette ligne.
+// Construction d'essai uniquement (`VITE_ESSAIS=1`) : le magasin d'état et le suivi du tracé
+// sont accessibles aux scripts de capture. Une construction ordinaire ne contient pas ces lignes.
 if (import.meta.env?.VITE_ESSAIS) {
-  ;(window as unknown as { __netschema?: typeof useDiagram }).__netschema = useDiagram
+  const fenetre = window as unknown as { __netschema?: typeof useDiagram; __netschemaPlan?: typeof suiviDuPlan }
+  fenetre.__netschema = useDiagram
+  fenetre.__netschemaPlan = suiviDuPlan
 }
 
 // Le catalogue d'équipements est chargé avant le premier rendu : lots embarqués, lots

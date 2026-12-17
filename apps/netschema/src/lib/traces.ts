@@ -539,6 +539,31 @@ export function chemin(points: Point[], rayon: number): string {
   return `${d} L ${nombre(dernier.x)} ${nombre(dernier.y)}`
 }
 
+/**
+ * Le même tracé, déplacé d'un bloc : ses deux équipements ont glissé ensemble, du même pas.
+ *
+ * Un chemin écrit par `chemin` ne contient que des points — départ, tronçons, virages — donnés
+ * par couples « x y » : on les décale tous, sans rien recalculer.
+ */
+export function glisserTrace(geometry: LinkGeometry, dx: number, dy: number): LinkGeometry {
+  const glisse = (point: Point): Point => ({ x: point.x + dx, y: point.y + dy })
+  const etiquette = geometry.etiquette
+  return {
+    ...geometry,
+    d: geometry.d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x: string, y: string) => `${nombre(Number(x) + dx)} ${nombre(Number(y) + dy)}`),
+    mid: glisse(geometry.mid),
+    points: geometry.points.map(glisse),
+    nodes: geometry.nodes.map(glisse),
+    waypoints: geometry.waypoints.map(glisse),
+    etiquette: etiquette && {
+      ...etiquette,
+      x: etiquette.x + dx,
+      y: etiquette.y + dy,
+      troncon: etiquette.troncon && [glisse(etiquette.troncon[0]), glisse(etiquette.troncon[1])],
+    },
+  }
+}
+
 /** Un tracé prêt à être écrit : ses angles, dans le sens où il se dessine. */
 export interface TraitAEcrire {
   id: string

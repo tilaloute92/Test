@@ -225,6 +225,50 @@ describe('séparation de dernier recours', () => {
     assert.deepEqual(traitsConfondus([{ ...a, tronc: 't' }, { ...b, tronc: 't' }]), [], 'un tronc se partage exprès')
   })
 
+  it('relit un grand plan comme le ferait la comparaison de tous les tronçons deux à deux', () => {
+    // Des traits à angles droits sur une grille serrée : beaucoup se longent, quelques-uns se confondent.
+    const alea = hasard(31)
+    const traits = []
+    for (let i = 0; i < 140; i += 1) {
+      let x = Math.round(alea() * 60) * 10 - 300
+      let y = Math.round(alea() * 40) * 10 - 200
+      const points = [{ x, y }]
+      let horizontal = alea() < 0.5
+      const coudes = 1 + Math.floor(alea() * 4)
+      for (let k = 0; k < coudes; k += 1) {
+        const pas = (Math.round(alea() * 20) - 10) * 10 || 30
+        if (horizontal) x += pas
+        else y += pas
+        points.push({ x, y })
+        horizontal = !horizontal
+      }
+      traits.push({ id: `t${i}`, points, tronc: alea() < 0.15 ? `tronc${Math.floor(alea() * 4)}` : undefined })
+    }
+    // Un biais, un trait d'un seul point, un trait à 2 px d'un autre : les cas limites de la mesure.
+    traits.push({ id: 'biais', points: [{ x: -300, y: -200 }, { x: 300, y: 200 }] })
+    traits.push({ id: 'point', points: [{ x: 0, y: 0 }] })
+    traits.push({ id: 'pres', points: traits[0].points.map((p) => ({ x: p.x + 2, y: p.y + 2 })) })
+    traits.push({ id: 'loin', points: traits[0].points.map((p) => ({ x: p.x + 3, y: p.y + 3 })) })
+
+    const attendus = []
+    for (let i = 0; i < traits.length; i += 1) {
+      for (let j = i + 1; j < traits.length; j += 1) {
+        const a = traits[i]
+        const b = traits[j]
+        if (a.tronc !== undefined && a.tronc === b.tronc) continue
+        let commun = 0
+        for (let s = 0; s < a.points.length - 1; s += 1) {
+          for (let k = 0; k < b.points.length - 1; k += 1) commun = Math.max(commun, confondus(a.points[s], a.points[s + 1], b.points[k], b.points[k + 1]))
+        }
+        if (commun > 6) attendus.push([a.id, b.id])
+      }
+    }
+    assert.ok(attendus.length > 20, `${attendus.length} couples confondus : le plan d'essai en contient assez`)
+    assert.ok(attendus.some(([a, b]) => a === 't0' && b === 'pres'))
+    assert.ok(!attendus.some(([a, b]) => a === 't0' && b === 'loin'))
+    assert.deepEqual(traitsConfondus(traits), attendus)
+  })
+
   it('écarte deux traits qui se recouvrent, sans toucher à celui qui est imposé', () => {
     const impose = [{ x: 0, y: 0 }, { x: 0, y: 50 }, { x: 200, y: 50 }, { x: 200, y: 100 }]
     const traits = [
@@ -449,14 +493,17 @@ describe('plan : rangées d’abord, tracé libre pour ce qui en sort', () => {
     assert.deepEqual(superpositions(geste), [])
   })
 
-  it('retrace tout quand le plan précédent ne vaut plus : autre style, équipement ajouté', () => {
+  it('retrace tout quand le plan précédent ne vaut plus : autre style, autre apparence, plan bouleversé', () => {
     reglerApparence('symboles')
     const schema = modele('pme-un-site')
     const { nodes } = ranger(schema, 'couloirs')
     const avant = tracerPlan(nodes, schema.links, { style: 'couloirs', direction: 'TB' })
     assert.equal(tracerPlan(nodes, schema.links, { style: 'peigne', direction: 'TB', precedent: avant }).provisoire, false)
-    const plus = [...nodes, noeud('nouveau', 'server', 2000, 2000)]
-    assert.equal(tracerPlan(plus, schema.links, { style: 'couloirs', direction: 'TB', precedent: avant }).provisoire, false)
+    // Chacun est parti de son côté : il n'y a plus rien à garder du plan d'avant.
+    const ailleurs = nodes.map((node, i) => ({ ...node, x: node.x + 400 + i * 20, y: node.y + (i % 3) * 40 }))
+    assert.equal(tracerPlan(ailleurs, schema.links, { style: 'couloirs', direction: 'TB', precedent: avant }).provisoire, false)
+    reglerApparence('cartes')
+    assert.equal(tracerPlan(nodes, schema.links, { style: 'couloirs', direction: 'TB', precedent: avant }).provisoire, false)
   })
 })
 

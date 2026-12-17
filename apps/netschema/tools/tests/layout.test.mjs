@@ -9,7 +9,10 @@ import { describe, it } from 'node:test'
  * seul tenant, et chacun se range en face de ceux auxquels il est relié.
  */
 
-const { autoLayout } = await import('../../src/lib/layout.ts')
+const { autoLayout, inversions } = await import('../../src/lib/layout.ts')
+const { recetteDe } = await import('../../src/lib/rendu.ts')
+const { cadresDuPlan } = await import('../../src/lib/cadres.ts')
+const { demiAccroche } = await import('../../src/lib/accroches.ts')
 const { MODELES } = await import('../../src/lib/modeles.ts')
 const { NODE_W, NODE_H } = await import('../../src/types.ts')
 
@@ -256,5 +259,86 @@ describe('placement — sur les modèles préparés', () => {
     const rangees = new Map()
     for (const node of nodes) rangees.set(node.y, (rangees.get(node.y) ?? 0) + 1)
     assert.ok(Math.max(...rangees.values()) <= 10, `rangées : ${[...rangees.values()].join('/')}`)
+  })
+})
+
+/** Tirage reproductible : les mêmes plans à chaque passage. */
+function hasard(graine) {
+  let a = graine >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Un parc tiré au hasard : un arbre, plus une moitié de liaisons en travers. */
+function parc(graine, taille) {
+  const alea = hasard(graine)
+  const types = ['router', 'firewall', 'switch-l3', 'switch', 'server', 'pc', 'ap', 'printer']
+  const nodes = []
+  for (let i = 0; i < taille; i += 1) {
+    const kind = types[Math.min(types.length - 1, Math.floor(alea() * alea() * types.length * 1.6))]
+    nodes.push(noeud(`n${i}`, kind, alea() < 0.5 ? { zone: ['LAN', 'DMZ', 'Serveurs'][Math.floor(alea() * 3)] } : {}))
+  }
+  const links = []
+  for (let i = 1; i < taille; i += 1) links.push(lien(`n${Math.floor(alea() * i)}`, `n${i}`))
+  for (let i = 0; i < taille / 2; i += 1) {
+    const a = Math.floor(alea() * taille)
+    const b = Math.floor(alea() * taille)
+    if (a !== b) links.push({ ...lien(`n${a}`, `n${b}`), id: `x${i}` })
+  }
+  return schema(nodes, links)
+}
+
+/** Le rangement soigné, celui de « Ranger » et de l'ouverture d'un modèle. */
+function ranger(plan) {
+  const recette = recetteDe('couloirs')
+  return autoLayout(plan, TB, {
+    troncs: recette.troncs,
+    cadres: (nodes) => cadresDuPlan(nodes, { sites: true, zones: true, grappes: true, familles: false }, 'TB'),
+    accroche: (type) => demiAccroche(type, 'TB'),
+  })
+}
+
+describe('placement — sur un grand parc', () => {
+  it('compte les couples à l’envers comme le ferait la comparaison de tous les couples', () => {
+    const alea = hasard(11)
+    for (const taille of [0, 1, 2, 5, 8, 9, 16, 17, 33, 100, 257]) {
+      for (let tour = 0; tour < 6; tour += 1) {
+        // Peu de valeurs différentes : les égalités, qui ne comptent pas, sont nombreuses.
+        const valeurs = Float64Array.from({ length: taille }, () => Math.floor(alea() * (tour < 3 ? 6 : 1000)) / 2)
+        let attendu = 0
+        for (let i = 0; i < taille; i += 1) for (let j = i + 1; j < taille; j += 1) if (valeurs[i] > valeurs[j]) attendu += 1
+        assert.equal(inversions(Float64Array.from(valeurs), taille, new Float64Array(taille)), attendu, `${taille} valeurs, tour ${tour}`)
+      }
+    }
+  })
+
+  it('range cent vingt équipements sans chevauchement, et toujours de la même façon', () => {
+    const premier = ranger(parc(7, 120))
+    sansChevauchement(premier)
+    assert.deepEqual(
+      ranger(parc(7, 120)).map((n) => [n.id, n.x, n.y]),
+      premier.map((n) => [n.id, n.x, n.y]),
+    )
+  })
+
+  it('ne s’effondre pas quand le parc grandit : trois fois plus d’équipements, pas dix fois plus de temps', () => {
+    // Un rapport plutôt qu'une durée : il ne dépend pas de la machine qui joue les essais.
+    const duree = (taille) => {
+      let meilleure = Infinity
+      for (let tour = 0; tour < 2; tour += 1) {
+        const debut = performance.now()
+        ranger(parc(7, taille))
+        meilleure = Math.min(meilleure, performance.now() - debut)
+      }
+      return meilleure
+    }
+    const petit = duree(40)
+    const grand = duree(120)
+    assert.ok(grand < petit * 10, `40 équipements : ${Math.round(petit)} ms ; 120 : ${Math.round(grand)} ms`)
   })
 })

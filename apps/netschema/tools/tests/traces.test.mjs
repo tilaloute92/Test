@@ -269,6 +269,57 @@ describe('étiquettes posées le long de leur trait', () => {
     assert.deepEqual({ x: pose.x, y: pose.y }, { x: 133, y: 44 })
   })
 
+  it('le rangement par cases ne décide de rien : même placement, quelle que soit leur taille', () => {
+    // Un plan serré, des deux côtés de l'origine : beaucoup d'étiquettes n'ont pas de place libre.
+    let graine = 12345
+    const alea = () => {
+      graine = (Math.imul(graine, 1664525) + 1013904223) >>> 0
+      return graine / 4294967296
+    }
+    const obstacles = []
+    for (let i = 0; i < 120; i += 1) {
+      const texte = alea() < 0.4
+      obstacles.push({
+        x: Math.round(alea() * 1600 - 800),
+        y: Math.round(alea() * 1000 - 500),
+        width: texte ? 60 + Math.round(alea() * 80) : alea() < 0.5 ? 2 : 40 + Math.round(alea() * 400),
+        height: texte ? 16 + Math.round(alea() * 40) : alea() < 0.5 ? 40 + Math.round(alea() * 300) : 2,
+        ...(texte ? { poids: POIDS_TEXTE } : {}),
+      })
+    }
+    const candidats = []
+    for (let i = 0; i < 160; i += 1) {
+      const x = Math.round(alea() * 1600 - 800)
+      const y = Math.round(alea() * 1000 - 500)
+      const horizontal = alea() < 0.5
+      const longueur = 20 + Math.round(alea() * 260)
+      const sorte = alea()
+      candidats.push({
+        id: `l${i}:mid`,
+        anchor: { x, y },
+        dir: horizontal ? { dx: 1, dy: 0 } : { dx: 0, dy: 1 },
+        width: 30 + Math.round(alea() * 120),
+        height: alea() < 0.3 ? 28 : 16,
+        base: { dx: 0, dy: -11 },
+        priority: 1 + Math.floor(alea() * 3),
+        ...(sorte < 0.1 ? { manual: { dx: Math.round(alea() * 40), dy: Math.round(alea() * 40) } } : {}),
+        // Une étiquette sur cinq n'a pas de tronçon : elle cherche sa place par anneaux.
+        ...(sorte > 0.3
+          ? { troncons: [horizontal ? { de: { x: x - longueur / 2, y }, a: { x: x + longueur / 2, y } } : { de: { x, y: y - longueur / 2 }, a: { x, y: y + longueur / 2 } }] }
+          : {}),
+      })
+    }
+    for (const portee of [3, 8]) {
+      // Une seule case, grande comme le monde : chaque essai est comparé à tout ce qui est posé.
+      const reference = [...placeLabels(candidats, obstacles, 15, portee, 1e9)]
+      assert.equal(reference.length, candidats.length)
+      assert.ok(reference.some(([, pose]) => pose.moved), 'le plan est assez serré pour déplacer des étiquettes')
+      for (const cote of [undefined, 17, 64, 400]) {
+        assert.deepEqual([...placeLabels(candidats, obstacles, 15, portee, cote)], reference, `cases de ${cote ?? 'taille habituelle'}`)
+      }
+    }
+  })
+
   it('coupe un texte en deux lignes à l’espace le plus proche du milieu', () => {
     assert.deepEqual(couperEnDeux('Synchro des contrôleurs'), ['Synchro des', 'contrôleurs'])
     assert.deepEqual(couperEnDeux('Sauvegarde nocturne'), ['Sauvegarde', 'nocturne'])

@@ -1224,7 +1224,14 @@ deux onduleurs`}</pre>
               </>,
               <>
                 <b>Le plan suit la main</b> : pendant qu'on déplace un équipement, seules ses
-                liaisons sont retracées ; au lâcher, le plan entier est repris.
+                liaisons sont retracées ; au lâcher, le plan entier est repris. Un groupe
+                déplacé d'un bloc emporte ses liaisons et garde ses écarts : l'équipement saisi
+                s'aimante à la grille, les autres le suivent du même pas.
+              </>,
+              <>
+                <b>Le plan ne fait pas attendre</b> : renommer, saisir une adresse ou annuler
+                reprend le tracé déjà calculé. Sur un grand plan, une liaison ajoutée est tracée
+                tout de suite ; le plan entier est repris aussitôt après, sans figer l'écran.
               </>,
               <>
                 <b>Ce que vous avez tracé est respecté</b> : point de passage, accroche posée,

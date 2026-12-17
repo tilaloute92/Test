@@ -68,6 +68,71 @@ function overlaps(a: Rect, b: Rect): boolean {
   )
 }
 
+/** Côté d'une case du rangement : de l'ordre d'une étiquette. */
+const CASE = 96
+
+/**
+ * Ce qui est déjà posé sur le plan — équipements, titres, traits, étiquettes —, rangé par cases.
+ *
+ * Chaque étiquette essaie des dizaines d'emplacements, et chaque essai se comparait à tout ce
+ * qui est posé : sur un grand plan, c'était le premier poste de calcul d'un glisser. Une
+ * étiquette ne peut pourtant recouvrir que ses voisins. On ne lui montre donc que ceux des
+ * cases qu'elle touche, dans l'ordre où ils ont été posés : les sommes se font dans le même
+ * ordre qu'avant, et le placement est le même au pixel près.
+ */
+class Poses {
+  private readonly rects: Rect[] = []
+  private readonly cases = new Map<number, number[]>()
+  /** Dernière recherche qui a vu chaque rectangle : il ne compte qu'une fois par recherche. */
+  private readonly vus: number[] = []
+  private recherche = 0
+
+  private readonly cote: number
+
+  constructor(rects: Rect[], cote: number) {
+    this.cote = cote
+    for (const rect of rects) this.poser(rect)
+  }
+
+  poser(rect: Rect): void {
+    const index = this.rects.length
+    this.rects.push(rect)
+    this.vus.push(0)
+    this.parCases(rect, (cle) => {
+      const liste = this.cases.get(cle)
+      if (liste) liste.push(index)
+      else this.cases.set(cle, [index])
+    })
+  }
+
+  /** Ce que `rect` recouvre, dans l'ordre de pose. */
+  voisins(rect: Rect): Rect[] {
+    this.recherche += 1
+    const trouves: number[] = []
+    this.parCases(rect, (cle) => {
+      const liste = this.cases.get(cle)
+      if (!liste) return
+      for (const index of liste) {
+        if (this.vus[index] === this.recherche) continue
+        this.vus[index] = this.recherche
+        if (overlaps(rect, this.rects[index])) trouves.push(index)
+      }
+    })
+    if (trouves.length > 1) trouves.sort((a, b) => a - b)
+    return trouves.map((index) => this.rects[index])
+  }
+
+  /** Les cases que touche un rectangle, marge comprise. */
+  private parCases(rect: Rect, faire: (cle: number) => void): void {
+    const i1 = Math.floor((rect.x - rect.width / 2 - MARGIN) / this.cote)
+    const i2 = Math.floor((rect.x + rect.width / 2 + MARGIN) / this.cote)
+    const j1 = Math.floor((rect.y - rect.height / 2 - MARGIN) / this.cote)
+    const j2 = Math.floor((rect.y + rect.height / 2 + MARGIN) / this.cote)
+    // Deux cases de même clé ne font que montrer quelques voisins de trop : le test les écarte.
+    for (let j = j1; j <= j2; j += 1) for (let i = i1; i <= i2; i += 1) faire(i * 73856093 + j * 19349663)
+  }
+}
+
 /**
  * Décalages essayés successivement, en multiples du pas : d'abord de part et d'autre du
  * trait (perpendiculairement), puis en glissant le long du trait, ce qui garde l'étiquette
@@ -112,7 +177,7 @@ const PAS_GLISSE = 8
  * trait voisin passe derrière elle, mais jamais un nom ni une autre étiquette si on peut
  * l'éviter. Rend `null` quand aucun tronçon ne peut la porter.
  */
-function poserLeLong(candidate: LabelCandidate, placed: Rect[]): Placement | null {
+function poserLeLong(candidate: LabelCandidate, placed: Poses): Placement | null {
   const { width, height, anchor } = candidate
   const essais: { x: number; y: number; cout: number; sur: Point; colle: boolean }[] = []
   let long: { de: Point; a: Point; longueur: number; horizontal: boolean } | null = null
@@ -176,8 +241,7 @@ function poserLeLong(candidate: LabelCandidate, placed: Rect[]): Placement | nul
   for (const essai of essais) {
     const rect = { x: essai.x, y: essai.y, width, height }
     let gene = 0
-    for (const other of placed) {
-      if (!overlaps(rect, other)) continue
+    for (const other of placed.voisins(rect)) {
       const poids = other.poids ?? 1
       gene += (overlapArea(rect, other) + (poids > 1 ? 30 : 2)) * poids
     }
@@ -213,8 +277,10 @@ export function placeLabels(
    * recouvre le moins plutôt que de partir chercher au loin une place tout à fait libre.
    */
   portee = 8,
+  /** Côté des cases du rangement. Les essais le changent pour vérifier qu'il ne décide de rien. */
+  cote = CASE,
 ): Map<string, Placement> {
-  const placed: Rect[] = [...obstacles]
+  const placed = new Poses(obstacles, cote)
   const result = new Map<string, Placement>()
 
   // Les étiquettes déplacées à la main occupent leur place avant toutes les autres.
@@ -231,7 +297,7 @@ export function placeLabels(
     if (candidate.manual) {
       const x = candidate.anchor.x + candidate.manual.dx
       const y = candidate.anchor.y + candidate.manual.dy
-      placed.push({ x, y, width: candidate.width, height: candidate.height })
+      placed.poser({ x, y, width: candidate.width, height: candidate.height })
       result.set(candidate.id, { x, y, moved: false })
       continue
     }
@@ -239,7 +305,7 @@ export function placeLabels(
     if (candidate.troncons && candidate.troncons.length > 0) {
       const pose = poserLeLong(candidate, placed)
       if (pose) {
-        placed.push({ x: pose.x, y: pose.y, width: candidate.width, height: candidate.height, poids: POIDS_TEXTE })
+        placed.poser({ x: pose.x, y: pose.y, width: candidate.width, height: candidate.height, poids: POIDS_TEXTE })
         result.set(candidate.id, pose)
         continue
       }
@@ -280,13 +346,14 @@ export function placeLabels(
         uy * attempt.along * pasLong
       const rect = { x, y, width: candidate.width, height: candidate.height }
       const moved = attempt.across !== 0 || attempt.along !== 0
-      if (!placed.some((other) => overlaps(rect, other))) {
+      const voisins = placed.voisins(rect)
+      if (voisins.length === 0) {
         chosen = { x, y, moved }
         break
       }
       // Un peu de préférence pour rester près de l'ancre, à recouvrement égal.
       const score =
-        placed.reduce((total, other) => total + overlapArea(rect, other) * (other.poids ?? 1), 0) +
+        voisins.reduce((total, other) => total + overlapArea(rect, other) * (other.poids ?? 1), 0) +
         (Math.abs(attempt.across) + Math.abs(attempt.along)) * 4
       if (!best || score < best.score) best = { placement: { x, y, moved }, score }
     }
@@ -296,7 +363,7 @@ export function placeLabels(
       y: candidate.anchor.y + candidate.base.dy,
       moved: false,
     }
-    placed.push({ x: spot.x, y: spot.y, width: candidate.width, height: candidate.height })
+    placed.poser({ x: spot.x, y: spot.y, width: candidate.width, height: candidate.height })
     result.set(candidate.id, spot)
   }
 

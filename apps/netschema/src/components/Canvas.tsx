@@ -55,7 +55,9 @@ import { assignLanes, corridorOf, spreadAnchors, type SpreadResult } from '../li
 import { libelleFaisceau, regrouperBrins } from '../lib/faisceaux'
 import { recetteDe } from '../lib/rendu'
 import { type Encombrement, type Jonction } from '../lib/traces'
-import { tracerPlan, type PlanTrace, type Routeur } from '../lib/plan'
+import type { Routeur } from '../lib/plan'
+import type { EntreesPlan } from '../lib/planDemande'
+import { suiviDuPlan } from '../lib/planSuivi'
 import { GRID, useDiagram } from '../store/useDiagram'
 import { useAudit } from '../store/useAudit'
 import { DRAG_MIME } from '../lib/dnd'
@@ -184,6 +186,8 @@ interface DragState {
   startX: number
   startY: number
   origins: Record<string, { x: number; y: number }>
+  /** L'équipement saisi : c'est lui qui s'aligne sur la grille, le reste du groupe le suit. */
+  prise: string
   /**
    * Alt + glisser : la copie n'est créée qu'au premier vrai déplacement. Un Alt+clic qui ne
    * bouge pas ne doit pas laisser un doublon posé sur l'original.
@@ -261,7 +265,8 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
    * le plan entier est retracé.
    */
   const [enGeste, setEnGeste] = useState(false)
-  const dernierPlan = useRef<PlanTrace | null>(null)
+  /** Avance quand le plan complet, refait à côté, est arrivé : le tracé est alors redemandé. */
+  const [planRecu, setPlanRecu] = useState(0)
   /** Point d'accroche choisi sur l'équipement de départ, en mode « Relier ». */
   const connectAttachRef = useRef<Attach | null>(null)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
@@ -576,6 +581,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       startX: event.clientX,
       startY: event.clientY,
       origins,
+      prise: node.id,
       aDupliquer,
     }
     ;(event.currentTarget as SVGGElement).setPointerCapture?.(event.pointerId)
@@ -907,14 +913,18 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
           useDiagram.getState().notify('Copie en cours de déplacement — relâchez pour la poser.')
         }
       }
+      /*
+        Le groupe se déplace d'un bloc : l'équipement saisi s'aligne sur la grille, les autres
+        gardent leur place par rapport à lui. Alignés un par un, ils se décalaient les uns des
+        autres de quelques points à chaque déplacement — un plan rangé se dérangeait un peu, et
+        toutes les liaisons du groupe étaient à retracer à chaque pas de la souris.
+      */
+      const repere = drag.origins[drag.prise] ?? Object.values(drag.origins)[0]
+      const aligne = (valeur: number) => (snap ? Math.round(valeur / GRID) * GRID : Math.round(valeur))
+      const pasX = repere ? aligne(repere.x + dx) - repere.x : Math.round(dx)
+      const pasY = repere ? aligne(repere.y + dy) - repere.y : Math.round(dy)
       const positions: Record<string, { x: number; y: number }> = {}
-      for (const [id, origin] of Object.entries(drag.origins)) {
-        const x = origin.x + dx
-        const y = origin.y + dy
-        positions[id] = snap
-          ? { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID }
-          : { x: Math.round(x), y: Math.round(y) }
-      }
+      for (const [id, origin] of Object.entries(drag.origins)) positions[id] = { x: origin.x + pasX, y: origin.y + pasY }
       setEnGeste(true)
       useDiagram.getState().setNodePositions(positions)
       return
@@ -1278,32 +1288,46 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
    * Tracés calculés une fois pour toutes : les liaisons en ont besoin pour se dessiner, et
    * la recherche des croisements pour comparer les lignes brisées entre elles.
    */
+  /*
+    Ce dont dépend un tracé d'ensemble. Réuni en un objet : c'est lui qu'on confie au suivi du
+    plan, et lui qui dit, d'un rendu à l'autre, si le plan demandé est encore le même.
+  */
+  const entreesPlan = useMemo<EntreesPlan | null>(() => {
+    // L'apparence décide de ce qu'un trait vient toucher : le calcul la lit dans son réglage commun.
+    void apparence
+    if (!tracesRanges) return null
+    return {
+      nodes: display.nodes,
+      links: display.links,
+      style: rendu,
+      direction,
+      cadres: cadresDuTrace,
+      faisceaux: regroupes,
+      // Deux traits ne partagent un tronc que s'ils se dessinent exactement pareil.
+      aspect: (link, double) => {
+        const couleur = linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color
+        const marque = showInterco ? marqueInterconnexion(link, usagesAffiches) ?? '' : ''
+        return `${link.kind}|${couleur}|${link.redundant || link.dashed ? 'p' : ''}|${double ? '2' : '1'}|${marque}`
+      },
+    }
+  }, [tracesRanges, display.nodes, display.links, rendu, direction, cadresDuTrace, regroupes, osi, diagram.vlans, showInterco, usagesAffiches, apparence])
+
   const traces = useMemo(() => {
     const aucune: Jonction[] = []
     const sansTronc = new Map<string, string>()
     const sansCouloir: Encombrement[] = []
     const sansTitre = new Map<string, Rectangle>()
-    if (tracesRanges) {
+    if (entreesPlan) {
       /*
         Tracé d'ensemble : le plan entier est lu avant de tracer. Ce que l'utilisateur a dessiné
         à la main — points de passage, accroche posée, côté choisi — passe par où il l'a dit, et
         les autres liaisons s'écartent autour.
+
+        Le suivi du plan évite de tout refaire quand rien ne bouge (un nom, une adresse), et ne
+        reprend que les liaisons touchées pendant un geste ou sur un plan long à tracer.
       */
-      const plan = tracerPlan(display.nodes, display.links, {
-        style: rendu,
-        direction,
-        cadres: cadresDuTrace,
-        faisceaux: regroupes,
-        // Pendant un geste, seules les liaisons qu'il touche sont retracées : le plan suit la main.
-        precedent: enGeste ? dernierPlan.current ?? undefined : undefined,
-        // Deux traits ne partagent un tronc que s'ils se dessinent exactement pareil.
-        aspect: (link, double) => {
-          const couleur = linkColorFor(link, osi, diagram.vlans) ?? LINKS[link.kind].color
-          const marque = showInterco ? marqueInterconnexion(link, usagesAffiches) ?? '' : ''
-          return `${link.kind}|${couleur}|${link.redundant || link.dashed ? 'p' : ''}|${double ? '2' : '1'}|${marque}`
-        },
-      })
-      if (!plan.provisoire) dernierPlan.current = plan
+      void planRecu
+      const plan = suiviDuPlan.tracer(entreesPlan, enGeste)
       return {
         geometries: plan.geometries,
         jonctions: plan.jonctions,
@@ -1311,6 +1335,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
         couloirs: plan.couloirs,
         titres: plan.titres,
         bilan: { restantes: plan.restantes.length, traversees: plan.traversees, echecs: plan.echecs, routeur: plan.routeur } as BilanTrace | null,
+        provisoire: plan.provisoire,
       }
     }
 
@@ -1341,7 +1366,7 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
     }
 
     const map = build(new Map())
-    if (!spreadLinks) return { geometries: map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null }
+    if (!spreadLinks) return { geometries: map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null, provisoire: false }
 
     /*
      * Après la répartition des accroches, deux liaisons peuvent encore emprunter le même
@@ -1357,8 +1382,18 @@ export function Canvas({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | nul
       return corridor ? [corridor] : []
     })
     const lanes = assignLanes(corridors, LANE_STEP)
-    return { geometries: lanes.size > 0 ? build(lanes) : map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null }
-  }, [display.links, display.nodes, regroupes, nodeById, linkStyle, linkOffsets, spreads, spreadLinks, tracesRanges, rendu, cadresDuTrace, direction, osi, diagram.vlans, showInterco, usagesAffiches, enGeste])
+    return { geometries: lanes.size > 0 ? build(lanes) : map, jonctions: aucune, troncs: sansTronc, couloirs: sansCouloir, titres: sansTitre, bilan: null as BilanTrace | null, provisoire: false }
+  }, [display.links, nodeById, linkStyle, linkOffsets, spreads, spreadLinks, entreesPlan, enGeste, planRecu])
+
+  /*
+    Le tracé affiché n'a repris qu'une partie des liaisons : le plan complet est refait à côté,
+    et redemandé ici dès qu'il est prêt. Pendant un geste on attend — il sera périmé au pas
+    suivant.
+  */
+  useEffect(() => {
+    if (!traces.provisoire || enGeste || !entreesPlan) return
+    return suiviDuPlan.completer(entreesPlan, () => setPlanRecu((n) => n + 1))
+  }, [traces, enGeste, entreesPlan])
   const geometries = traces.geometries
   const jonctions = traces.jonctions
   /*

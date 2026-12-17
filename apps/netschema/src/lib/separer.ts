@@ -135,15 +135,56 @@ function entreDans(p: Point, q: Point, boite: BoiteAEviter): boolean {
  */
 export function traitsConfondus(traits: { id: string; points: Point[]; tronc?: string }[]): [string, string][] {
   const couples: [string, string][] = []
+  /*
+    Cette relecture est refaite à chaque pas d'un glisser, sur tous les couples du plan. Deux
+    traits ne peuvent se confondre que s'ils passent au même endroit : on compare donc d'abord
+    leurs emprises — quatre nombres par trait, calculés une fois — et la mesure fine ne se fait
+    que sur les rares tronçons qui se côtoient vraiment. Le résultat est le même, couple pour
+    couple.
+  */
+  const emprises = new Float64Array(traits.length * 4)
+  traits.forEach(({ points }, index) => {
+    let x1 = Infinity
+    let y1 = Infinity
+    let x2 = -Infinity
+    let y2 = -Infinity
+    for (const point of points) {
+      if (point.x < x1) x1 = point.x
+      if (point.x > x2) x2 = point.x
+      if (point.y < y1) y1 = point.y
+      if (point.y > y2) y2 = point.y
+    }
+    emprises.set([x1 - CONFONDUS, y1 - CONFONDUS, x2 + CONFONDUS, y2 + CONFONDUS], index * 4)
+  })
   for (let i = 0; i < traits.length; i += 1) {
+    const a = traits[i]
+    const ax1 = emprises[i * 4]
+    const ay1 = emprises[i * 4 + 1]
+    const ax2 = emprises[i * 4 + 2]
+    const ay2 = emprises[i * 4 + 3]
     for (let j = i + 1; j < traits.length; j += 1) {
-      const a = traits[i]
+      const bx1 = emprises[j * 4]
+      const by1 = emprises[j * 4 + 1]
+      const bx2 = emprises[j * 4 + 2]
+      const by2 = emprises[j * 4 + 3]
+      if (ax2 < bx1 || bx2 < ax1 || ay2 < by1 || by2 < ay1) continue
       const b = traits[j]
       if (a.tronc !== undefined && a.tronc === b.tronc) continue
       let trouve = false
       for (let s = 0; s < a.points.length - 1 && !trouve; s += 1) {
+        const p = a.points[s]
+        const q = a.points[s + 1]
+        // Ce tronçon de `a`, à peine élargi : hors de l'emprise de `b`, il ne longe aucun des siens.
+        const sx1 = Math.min(p.x, q.x) - CONFONDUS
+        const sx2 = Math.max(p.x, q.x) + CONFONDUS
+        const sy1 = Math.min(p.y, q.y) - CONFONDUS
+        const sy2 = Math.max(p.y, q.y) + CONFONDUS
+        if (sx2 < bx1 || bx2 < sx1 || sy2 < by1 || by2 < sy1) continue
         for (let k = 0; k < b.points.length - 1 && !trouve; k += 1) {
-          trouve = longueurCommune(a.points[s], a.points[s + 1], b.points[k], b.points[k + 1]) > LONGUEUR
+          const r = b.points[k]
+          const t = b.points[k + 1]
+          if (Math.max(r.x, t.x) < sx1 || Math.min(r.x, t.x) > sx2 || Math.max(r.y, t.y) < sy1 || Math.min(r.y, t.y) > sy2) continue
+          trouve = longueurCommune(p, q, r, t) > LONGUEUR
         }
       }
       if (trouve) couples.push([a.id, b.id])
