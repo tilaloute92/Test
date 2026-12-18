@@ -30,6 +30,10 @@
 .EXAMPLE
     .\Configurer-HTTPS.ps1 -Empreinte 9F2C4A...   # certificat déjà dans le magasin
 
+.EXAMPLE
+    .\Configurer-HTTPS.ps1 -Magasin -Port 8084
+    # Liste les certificats du magasin de l'ordinateur, laisse choisir, écoute sur le 8084.
+
 .NOTES
     À lancer en administrateur, après Installer-NetSchema.ps1.
 #>
@@ -38,6 +42,7 @@
 param(
     [string]$Pfx,
     [string]$Empreinte,
+    [switch]$Magasin,
     [switch]$AutoSigne,
     [string[]]$Noms,
     [int]$Port = 8443,
@@ -122,6 +127,41 @@ if (-not (Test-Path $fichierEnv)) {
 Write-Host ''
 Write-Host '  NetSchema — activation du HTTPS' -ForegroundColor White
 Write-Host ''
+
+# Le port demandé doit être libre — sauf s'il est déjà celui de NetSchema. Mieux vaut le
+# savoir maintenant que découvrir, après bascule, un service qui ne démarre plus.
+if ($Port -lt 1 -or $Port -gt 65535) { throw "Port invalide : $Port." }
+$portActuel = 0
+$ligneActuelle = Get-Content $fichierEnv | Where-Object { $_ -match '^\s*NETSCHEMA_PORT=(\d+)' } | Select-Object -First 1
+if ($ligneActuelle -match '=(\d+)') { $portActuel = [int]$Matches[1] }
+if ($Port -ne $portActuel -and (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
+    $occupant = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($occupant) {
+        $nomOccupant = (Get-Process -Id $occupant.OwningProcess -ErrorAction SilentlyContinue).ProcessName
+        throw "Le port $Port est déjà utilisé par $nomOccupant (processus $($occupant.OwningProcess)). Rien n'a été modifié : libérez-le ou choisissez un autre port avec -Port."
+    }
+}
+
+if ($Magasin -and -not $Empreinte) {
+    # Les certificats du magasin de l'ordinateur qui peuvent servir : clé privée présente,
+    # pas encore expirés. On choisit par numéro plutôt que de recopier une empreinte.
+    $candidats = @(Get-ChildItem Cert:\LocalMachine\My |
+        Where-Object { $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | Sort-Object NotAfter -Descending)
+    if ($candidats.Count -eq 0) {
+        throw 'Aucun certificat utilisable dans Cert:\LocalMachine\My (il faut une clé privée et une date de validité à venir).'
+    }
+    Write-Host '  Certificats du magasin de l''ordinateur :' -ForegroundColor White
+    for ($i = 0; $i -lt $candidats.Count; $i++) {
+        $c = $candidats[$i]
+        $noms = ($c.DnsNameList | ForEach-Object { $_.Unicode }) -join ', '
+        Write-Host ("    {0}. {1}" -f ($i + 1), $c.Subject)
+        Write-Host ("       noms : {0} — expire le {1} — {2}" -f $noms, $c.NotAfter.ToString('dd/MM/yyyy'), $c.Thumbprint) -ForegroundColor Gray
+    }
+    Write-Host ''
+    if ($candidats.Count -eq 1) { $choix = 1 } else { $choix = [int](Read-Host '  Numéro du certificat') }
+    if ($choix -lt 1 -or $choix -gt $candidats.Count) { throw 'Numéro hors de la liste.' }
+    $Empreinte = $candidats[$choix - 1].Thumbprint
+}
 
 # ── 1. Obtenir le certificat ─────────────────────────────────────────────────
 $dossierTls = Join-Path $DataDir 'tls'
@@ -212,7 +252,16 @@ if ($AutoSigne) {
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($octets)
     $motDePasse = [Convert]::ToBase64String($octets)
     $secret = ConvertTo-SecureString -String $motDePasse -AsPlainText -Force
-    Export-PfxCertificate -Cert $certificat -FilePath $destination -Password $secret -Force | Out-Null
+    try {
+        Export-PfxCertificate -Cert $certificat -FilePath $destination -Password $secret -Force -ErrorAction Stop | Out-Null
+    } catch {
+        # Cas fréquent d'un certificat installé « clé non exportable » : Windows refuse de
+        # sortir la clé du magasin, et le service, qui lit un fichier, ne peut pas s'en servir.
+        throw ("Windows refuse d'exporter ce certificat avec sa clé privée ($($_.Exception.Message)). " +
+            "La clé a sans doute été marquée « non exportable » à l'installation. Rien n'a été modifié. " +
+            "Deux issues : réinstaller le certificat depuis son fichier .pfx d'origine et lancer ce script avec -Pfx, " +
+            "ou faire porter le certificat par IIS en façade (scénario B du guide).")
+    }
     Ok "Certificat exporté : $($certificat.Subject)"
     Info "Expire le $($certificat.NotAfter.ToString('dd/MM/yyyy'))"
 } else {

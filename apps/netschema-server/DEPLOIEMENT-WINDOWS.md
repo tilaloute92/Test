@@ -505,10 +505,26 @@ cd C:\Temp\NetSchema-1.0.0-windows
 # depuis un fichier .pfx
 .\Configurer-HTTPS.ps1 -Pfx C:\Certificats\winas.pfx
 
-# ou depuis un certificat déjà présent dans le magasin de l'ordinateur
-Get-ChildItem Cert:\LocalMachine\My | Select-Object Thumbprint, Subject, NotAfter
-.\Configurer-HTTPS.ps1 -Empreinte 9F2C4A…
+# ou depuis un certificat déjà installé dans le magasin de l'ordinateur :
+# le script liste ceux qui conviennent et laisse choisir par numéro
+.\Configurer-HTTPS.ps1 -Magasin
+
+# le même, sur un autre port que 8443
+.\Configurer-HTTPS.ps1 -Magasin -Port 8084
+
+# ou en donnant directement l'empreinte
+.\Configurer-HTTPS.ps1 -Empreinte 9F2C4A… -Port 8084
 ```
+
+Le port se choisit avec `-Port` (8443 par défaut) ; `2-Activer-HTTPS.cmd` le demande. Le
+script refuse de continuer, sans rien modifier, si ce port est déjà pris par un autre
+programme. Il retire l'ancienne règle de pare-feu de NetSchema et ouvre le nouveau port.
+
+> **Certificat du magasin et clé « non exportable ».** Le service lit un fichier : le script
+> doit donc sortir le certificat du magasin avec sa clé. Si la clé a été marquée non
+> exportable à l'installation, Windows refuse, le script le dit et ne touche à rien. Deux
+> issues : relancer avec `-Pfx` et le fichier `.pfx` d'origine, ou laisser IIS porter le
+> certificat (scénario B).
 
 Le script :
 

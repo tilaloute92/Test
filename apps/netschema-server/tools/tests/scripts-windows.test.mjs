@@ -108,6 +108,26 @@ describe('lanceurs .cmd', () => {
   })
 })
 
+describe('activation du HTTPS', () => {
+  it('chaque « goto » du lanceur mène à une étiquette, définie une seule fois', () => {
+    const texte = readFileSync(join(dossier, '2-Activer-HTTPS.cmd'), 'latin1')
+    const etiquettes = [...texte.matchAll(/^:(\w+)\s*$/gm)].map((m) => m[1])
+    assert.equal(new Set(etiquettes).size, etiquettes.length, 'étiquette en double')
+    for (const [, cible] of texte.matchAll(/goto :(\w+)/g)) assert.ok(etiquettes.includes(cible), `goto :${cible} sans étiquette`)
+  })
+
+  it('le port se choisit, et un certificat déjà installé se prend dans le magasin', () => {
+    const lanceur = readFileSync(join(dossier, '2-Activer-HTTPS.cmd'), 'latin1')
+    assert.match(lanceur, /set \/p PORT=/)
+    assert.equal((lanceur.match(/-Port "%PORT%"/g) ?? []).length, 3, 'les trois choix transmettent le port')
+    const script = readFileSync(join(dossier, 'Configurer-HTTPS.ps1'), 'utf8')
+    assert.match(script, /\[switch\]\$Magasin/)
+    assert.match(script, /\[int\]\$Port = 8443/)
+    // Le port est vérifié avant toute écriture : le contrôle précède la copie du certificat.
+    assert.ok(script.indexOf('est déjà utilisé par') < script.indexOf("Join-Path $DataDir 'tls'"))
+  })
+})
+
 describe('analyse et logique sous PowerShell', () => {
   const pwsh = trouverPwsh()
 

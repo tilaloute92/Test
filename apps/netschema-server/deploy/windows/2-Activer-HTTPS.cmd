@@ -30,23 +30,26 @@ echo   Quel certificat utiliser ?
 echo.
 echo     1. En fabriquer un pour cette machine (le plus rapide ; suffit pour le micro)
 echo     2. Un fichier .pfx que vous possedez
-echo     3. Un certificat deja dans le magasin de l'ordinateur (empreinte)
+echo     3. Un certificat deja installe dans le magasin de l'ordinateur
 echo.
 set "CHOIX="
 set /p CHOIX=  Votre choix [1] : 
 if "%CHOIX%"=="" set CHOIX=1
+set "PORT="
+set /p PORT=  Port d'ecoute HTTPS [8443] : 
+if "%PORT%"=="" set PORT=8443
 if "%CHOIX%"=="1" goto :autosigne
-if "%CHOIX%"=="3" goto :empreinte
-goto :lancer
-
-:autosigne
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -AutoSigne
+if "%CHOIX%"=="3" goto :magasin
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -Port "%PORT%"
 goto :fin
 
-:empreinte
-set "EMPREINTE="
-set /p EMPREINTE=  Empreinte du certificat : 
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -Empreinte "%EMPREINTE%"
+:autosigne
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -AutoSigne -Port "%PORT%"
+goto :fin
+
+:magasin
+rem Le script liste les certificats utilisables et laisse choisir par numero.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Configurer-HTTPS.ps1" -Magasin -Port "%PORT%"
 goto :fin
 
 :lancer
